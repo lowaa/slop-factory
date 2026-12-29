@@ -69,8 +69,10 @@ type Ticket struct {
 	// On CreateTicket, how the new ticket's place in the team workflow was
 	// decided.
 	WorkflowChoice *WorkflowChoice `protobuf:"bytes,32,opt,name=workflow_choice,json=workflowChoice,proto3" json:"workflow_choice,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// What it has come to need that this host, which works it, lacks.
+	OutgrewHost   string `protobuf:"bytes,33,opt,name=outgrew_host,json=outgrewHost,proto3" json:"outgrew_host,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Ticket) Reset() {
@@ -325,6 +327,13 @@ func (x *Ticket) GetWorkflowChoice() *WorkflowChoice {
 		return x.WorkflowChoice
 	}
 	return nil
+}
+
+func (x *Ticket) GetOutgrewHost() string {
+	if x != nil {
+		return x.OutgrewHost
+	}
+	return ""
 }
 
 // WorkflowChoice is whether a new ticket started in the team workflow, and
@@ -3084,7 +3093,9 @@ type MoveTicketOffHostRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// Commit and push uncommitted work, which otherwise keeps the ticket here.
-	Wip           bool `protobuf:"varint,2,opt,name=wip,proto3" json:"wip,omitempty"`
+	Wip bool `protobuf:"varint,2,opt,name=wip,proto3" json:"wip,omitempty"`
+	// Cut its agent's turn short after this long; 0 waits for it to end.
+	TimeoutMs     int64 `protobuf:"varint,3,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3133,15 +3144,26 @@ func (x *MoveTicketOffHostRequest) GetWip() bool {
 	return false
 }
 
+func (x *MoveTicketOffHostRequest) GetTimeoutMs() int64 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
 type MoveTicketOffHostResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The agent that worked it here, ended.
+	// The agent that worked it here, ended unless waits is set.
 	Agent  string          `protobuf:"bytes,1,opt,name=agent,proto3" json:"agent,omitempty"`
 	Pushed []*PushedBranch `protobuf:"bytes,2,rep,name=pushed,proto3" json:"pushed,omitempty"`
 	// What a host must provide to take it.
 	Needs []string `protobuf:"bytes,3,rep,name=needs,proto3" json:"needs,omitempty"`
 	// How many of the ticket's artifacts stay in this host's store.
-	Artifacts     int64 `protobuf:"varint,4,opt,name=artifacts,proto3" json:"artifacts,omitempty"`
+	Artifacts int64 `protobuf:"varint,4,opt,name=artifacts,proto3" json:"artifacts,omitempty"`
+	// What the move waits for the agent to end, on a host in service. An event
+	// of the ticket after events_after then says how it went.
+	Waits         *HostAgent `protobuf:"bytes,5,opt,name=waits,proto3" json:"waits,omitempty"`
+	EventsAfter   int64      `protobuf:"varint,6,opt,name=events_after,json=eventsAfter,proto3" json:"events_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3204,6 +3226,20 @@ func (x *MoveTicketOffHostResponse) GetArtifacts() int64 {
 	return 0
 }
 
+func (x *MoveTicketOffHostResponse) GetWaits() *HostAgent {
+	if x != nil {
+		return x.Waits
+	}
+	return nil
+}
+
+func (x *MoveTicketOffHostResponse) GetEventsAfter() int64 {
+	if x != nil {
+		return x.EventsAfter
+	}
+	return 0
+}
+
 // PushedBranch is a branch pushed for another host to carry on from.
 type PushedBranch struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -3262,7 +3298,7 @@ var File_slopbot_v1_ticket_proto protoreflect.FileDescriptor
 const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\n" +
 	"\x17slopbot/v1/ticket.proto\x12\n" +
-	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\xcf\t\n" +
+	"slopbot.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17slopbot/v1/common.proto\x1a\x17slopbot/v1/daemon.proto\x1a\x15slopbot/v1/debt.proto\x1a\x18slopbot/v1/options.proto\"\xf2\t\n" +
 	"\x06Ticket\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
@@ -3305,7 +3341,8 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\aput_off\x18\x1d \x01(\bR\x06putOff\x12$\n" +
 	"\x0eput_off_reason\x18\x1e \x01(\tR\fputOffReason\x12#\n" +
 	"\rstopped_agent\x18\x1f \x01(\tR\fstoppedAgent\x12C\n" +
-	"\x0fworkflow_choice\x18  \x01(\v2\x1a.slopbot.v1.WorkflowChoiceR\x0eworkflowChoice\"L\n" +
+	"\x0fworkflow_choice\x18  \x01(\v2\x1a.slopbot.v1.WorkflowChoiceR\x0eworkflowChoice\x12!\n" +
+	"\foutgrew_host\x18! \x01(\tR\voutgrewHost\"L\n" +
 	"\x0eWorkflowChoice\x12\x0e\n" +
 	"\x02in\x18\x01 \x01(\bR\x02in\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12\x12\n" +
@@ -3525,15 +3562,19 @@ const file_slopbot_v1_ticket_proto_rawDesc = "" +
 	"\x14UnshareTicketRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"<\n" +
 	"\x15UnshareTicketResponse\x12#\n" +
-	"\x03was\x18\x01 \x01(\v2\x11.slopbot.v1.ShareR\x03was\"<\n" +
+	"\x03was\x18\x01 \x01(\v2\x11.slopbot.v1.ShareR\x03was\"[\n" +
 	"\x18MoveTicketOffHostRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03wip\x18\x02 \x01(\bR\x03wip\"\x97\x01\n" +
+	"\x03wip\x18\x02 \x01(\bR\x03wip\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x03 \x01(\x03R\ttimeoutMs\"\xe7\x01\n" +
 	"\x19MoveTicketOffHostResponse\x12\x14\n" +
 	"\x05agent\x18\x01 \x01(\tR\x05agent\x120\n" +
 	"\x06pushed\x18\x02 \x03(\v2\x18.slopbot.v1.PushedBranchR\x06pushed\x12\x14\n" +
 	"\x05needs\x18\x03 \x03(\tR\x05needs\x12\x1c\n" +
-	"\tartifacts\x18\x04 \x01(\x03R\tartifacts\":\n" +
+	"\tartifacts\x18\x04 \x01(\x03R\tartifacts\x12+\n" +
+	"\x05waits\x18\x05 \x01(\v2\x15.slopbot.v1.HostAgentR\x05waits\x12!\n" +
+	"\fevents_after\x18\x06 \x01(\x03R\veventsAfter\":\n" +
 	"\fPushedBranch\x12\x12\n" +
 	"\x04repo\x18\x01 \x01(\tR\x04repo\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch2\xae\v\n" +
@@ -3625,6 +3666,7 @@ var file_slopbot_v1_ticket_proto_goTypes = []any{
 	(*Review)(nil),                    // 51: slopbot.v1.Review
 	(*Debt)(nil),                      // 52: slopbot.v1.Debt
 	(*timestamppb.Timestamp)(nil),     // 53: google.protobuf.Timestamp
+	(*HostAgent)(nil),                 // 54: slopbot.v1.HostAgent
 }
 var file_slopbot_v1_ticket_proto_depIdxs = []int32{
 	6,  // 0: slopbot.v1.Ticket.blocked_by:type_name -> slopbot.v1.TicketRef
@@ -3671,43 +3713,44 @@ var file_slopbot_v1_ticket_proto_depIdxs = []int32{
 	2,  // 41: slopbot.v1.ShareTicketResponse.share:type_name -> slopbot.v1.Share
 	2,  // 42: slopbot.v1.UnshareTicketResponse.was:type_name -> slopbot.v1.Share
 	47, // 43: slopbot.v1.MoveTicketOffHostResponse.pushed:type_name -> slopbot.v1.PushedBranch
-	11, // 44: slopbot.v1.TicketService.CreateTicket:input_type -> slopbot.v1.CreateTicketRequest
-	13, // 45: slopbot.v1.TicketService.ListTickets:input_type -> slopbot.v1.ListTicketsRequest
-	15, // 46: slopbot.v1.TicketService.GetTicket:input_type -> slopbot.v1.GetTicketRequest
-	17, // 47: slopbot.v1.TicketService.UpdateTicket:input_type -> slopbot.v1.UpdateTicketRequest
-	23, // 48: slopbot.v1.TicketService.DeleteTicket:input_type -> slopbot.v1.DeleteTicketRequest
-	25, // 49: slopbot.v1.TicketService.ReviewDecision:input_type -> slopbot.v1.ReviewDecisionRequest
-	27, // 50: slopbot.v1.TicketService.AssignTicket:input_type -> slopbot.v1.AssignTicketRequest
-	29, // 51: slopbot.v1.TicketService.CommentOnTicket:input_type -> slopbot.v1.CommentOnTicketRequest
-	31, // 52: slopbot.v1.TicketService.AddBlocker:input_type -> slopbot.v1.AddBlockerRequest
-	33, // 53: slopbot.v1.TicketService.RemoveBlocker:input_type -> slopbot.v1.RemoveBlockerRequest
-	35, // 54: slopbot.v1.TicketService.RefreshReviews:input_type -> slopbot.v1.RefreshReviewsRequest
-	37, // 55: slopbot.v1.TicketService.MoveTicket:input_type -> slopbot.v1.MoveTicketRequest
-	39, // 56: slopbot.v1.TicketService.PreviewShare:input_type -> slopbot.v1.PreviewShareRequest
-	41, // 57: slopbot.v1.TicketService.ShareTicket:input_type -> slopbot.v1.ShareTicketRequest
-	43, // 58: slopbot.v1.TicketService.UnshareTicket:input_type -> slopbot.v1.UnshareTicketRequest
-	45, // 59: slopbot.v1.TicketService.MoveTicketOffHost:input_type -> slopbot.v1.MoveTicketOffHostRequest
-	12, // 60: slopbot.v1.TicketService.CreateTicket:output_type -> slopbot.v1.CreateTicketResponse
-	14, // 61: slopbot.v1.TicketService.ListTickets:output_type -> slopbot.v1.ListTicketsResponse
-	16, // 62: slopbot.v1.TicketService.GetTicket:output_type -> slopbot.v1.GetTicketResponse
-	22, // 63: slopbot.v1.TicketService.UpdateTicket:output_type -> slopbot.v1.UpdateTicketResponse
-	24, // 64: slopbot.v1.TicketService.DeleteTicket:output_type -> slopbot.v1.DeleteTicketResponse
-	26, // 65: slopbot.v1.TicketService.ReviewDecision:output_type -> slopbot.v1.ReviewDecisionResponse
-	28, // 66: slopbot.v1.TicketService.AssignTicket:output_type -> slopbot.v1.AssignTicketResponse
-	30, // 67: slopbot.v1.TicketService.CommentOnTicket:output_type -> slopbot.v1.CommentOnTicketResponse
-	32, // 68: slopbot.v1.TicketService.AddBlocker:output_type -> slopbot.v1.AddBlockerResponse
-	34, // 69: slopbot.v1.TicketService.RemoveBlocker:output_type -> slopbot.v1.RemoveBlockerResponse
-	36, // 70: slopbot.v1.TicketService.RefreshReviews:output_type -> slopbot.v1.RefreshReviewsResponse
-	38, // 71: slopbot.v1.TicketService.MoveTicket:output_type -> slopbot.v1.MoveTicketResponse
-	40, // 72: slopbot.v1.TicketService.PreviewShare:output_type -> slopbot.v1.PreviewShareResponse
-	42, // 73: slopbot.v1.TicketService.ShareTicket:output_type -> slopbot.v1.ShareTicketResponse
-	44, // 74: slopbot.v1.TicketService.UnshareTicket:output_type -> slopbot.v1.UnshareTicketResponse
-	46, // 75: slopbot.v1.TicketService.MoveTicketOffHost:output_type -> slopbot.v1.MoveTicketOffHostResponse
-	60, // [60:76] is the sub-list for method output_type
-	44, // [44:60] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	54, // 44: slopbot.v1.MoveTicketOffHostResponse.waits:type_name -> slopbot.v1.HostAgent
+	11, // 45: slopbot.v1.TicketService.CreateTicket:input_type -> slopbot.v1.CreateTicketRequest
+	13, // 46: slopbot.v1.TicketService.ListTickets:input_type -> slopbot.v1.ListTicketsRequest
+	15, // 47: slopbot.v1.TicketService.GetTicket:input_type -> slopbot.v1.GetTicketRequest
+	17, // 48: slopbot.v1.TicketService.UpdateTicket:input_type -> slopbot.v1.UpdateTicketRequest
+	23, // 49: slopbot.v1.TicketService.DeleteTicket:input_type -> slopbot.v1.DeleteTicketRequest
+	25, // 50: slopbot.v1.TicketService.ReviewDecision:input_type -> slopbot.v1.ReviewDecisionRequest
+	27, // 51: slopbot.v1.TicketService.AssignTicket:input_type -> slopbot.v1.AssignTicketRequest
+	29, // 52: slopbot.v1.TicketService.CommentOnTicket:input_type -> slopbot.v1.CommentOnTicketRequest
+	31, // 53: slopbot.v1.TicketService.AddBlocker:input_type -> slopbot.v1.AddBlockerRequest
+	33, // 54: slopbot.v1.TicketService.RemoveBlocker:input_type -> slopbot.v1.RemoveBlockerRequest
+	35, // 55: slopbot.v1.TicketService.RefreshReviews:input_type -> slopbot.v1.RefreshReviewsRequest
+	37, // 56: slopbot.v1.TicketService.MoveTicket:input_type -> slopbot.v1.MoveTicketRequest
+	39, // 57: slopbot.v1.TicketService.PreviewShare:input_type -> slopbot.v1.PreviewShareRequest
+	41, // 58: slopbot.v1.TicketService.ShareTicket:input_type -> slopbot.v1.ShareTicketRequest
+	43, // 59: slopbot.v1.TicketService.UnshareTicket:input_type -> slopbot.v1.UnshareTicketRequest
+	45, // 60: slopbot.v1.TicketService.MoveTicketOffHost:input_type -> slopbot.v1.MoveTicketOffHostRequest
+	12, // 61: slopbot.v1.TicketService.CreateTicket:output_type -> slopbot.v1.CreateTicketResponse
+	14, // 62: slopbot.v1.TicketService.ListTickets:output_type -> slopbot.v1.ListTicketsResponse
+	16, // 63: slopbot.v1.TicketService.GetTicket:output_type -> slopbot.v1.GetTicketResponse
+	22, // 64: slopbot.v1.TicketService.UpdateTicket:output_type -> slopbot.v1.UpdateTicketResponse
+	24, // 65: slopbot.v1.TicketService.DeleteTicket:output_type -> slopbot.v1.DeleteTicketResponse
+	26, // 66: slopbot.v1.TicketService.ReviewDecision:output_type -> slopbot.v1.ReviewDecisionResponse
+	28, // 67: slopbot.v1.TicketService.AssignTicket:output_type -> slopbot.v1.AssignTicketResponse
+	30, // 68: slopbot.v1.TicketService.CommentOnTicket:output_type -> slopbot.v1.CommentOnTicketResponse
+	32, // 69: slopbot.v1.TicketService.AddBlocker:output_type -> slopbot.v1.AddBlockerResponse
+	34, // 70: slopbot.v1.TicketService.RemoveBlocker:output_type -> slopbot.v1.RemoveBlockerResponse
+	36, // 71: slopbot.v1.TicketService.RefreshReviews:output_type -> slopbot.v1.RefreshReviewsResponse
+	38, // 72: slopbot.v1.TicketService.MoveTicket:output_type -> slopbot.v1.MoveTicketResponse
+	40, // 73: slopbot.v1.TicketService.PreviewShare:output_type -> slopbot.v1.PreviewShareResponse
+	42, // 74: slopbot.v1.TicketService.ShareTicket:output_type -> slopbot.v1.ShareTicketResponse
+	44, // 75: slopbot.v1.TicketService.UnshareTicket:output_type -> slopbot.v1.UnshareTicketResponse
+	46, // 76: slopbot.v1.TicketService.MoveTicketOffHost:output_type -> slopbot.v1.MoveTicketOffHostResponse
+	61, // [61:77] is the sub-list for method output_type
+	45, // [45:61] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_slopbot_v1_ticket_proto_init() }
@@ -3716,6 +3759,7 @@ func file_slopbot_v1_ticket_proto_init() {
 		return
 	}
 	file_slopbot_v1_common_proto_init()
+	file_slopbot_v1_daemon_proto_init()
 	file_slopbot_v1_debt_proto_init()
 	file_slopbot_v1_options_proto_init()
 	file_slopbot_v1_ticket_proto_msgTypes[11].OneofWrappers = []any{}

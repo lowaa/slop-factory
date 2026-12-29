@@ -149,13 +149,7 @@ func (m *Manager) Uncordon(ctx context.Context, by ident.Principal) (*HostReport
 	// it was refused, queued it. One whose last delivery a person in its
 	// session held up has none.
 	for _, id := range m.slots.parkedIDs() {
-		pending, err := m.opts.State.Messages.Pending(ctx, state.AgentParty(id))
-		if err != nil {
-			m.opts.Logger.Warn("agents: reading what waits for a paused agent", "agent", id, "err", err)
-		}
-		if err != nil || len(pending) > 0 {
-			m.wakeParked(id)
-		}
+		m.wakeWaited(ctx, id)
 	}
 	m.Kick()
 	return r, nil
@@ -301,8 +295,8 @@ func (s *slotScheduler) left() (left []HostAgent, paused []ident.AgentID) {
 	return left, paused
 }
 
-// pauseAgents asks every agent a drain, or its ticket's assignment, stops
-// and that can be stopped now to park, and reports when to look again
+// pauseAgents asks every agent a drain, or its ticket's assignment or move
+// off this host, stops and that can be stopped now to park, and reports when to look again
 // without being asked to (zero for not at all): at the drain's deadline, or
 // to ask again of a session a person was in.
 func (s *slotScheduler) pauseAgents() (next time.Time) {
@@ -338,8 +332,8 @@ func (p *pool) pause(a *agent) (later time.Time) {
 	case st.Cuttable && p.away[a.ticket]:
 		// Someone else's work now: it stops at once, not at a turn's end.
 		ev = agentfsm.PauseCut{When: a.now()}
-	case st.Cuttable && !p.host.Deadline.IsZero():
-		from, ev = p.host.Deadline, agentfsm.PauseCut{When: a.now()}
+	case st.Cuttable && !p.pauseDeadline(a.ticket).IsZero():
+		from, ev = p.pauseDeadline(a.ticket), agentfsm.PauseCut{When: a.now()}
 	default:
 		return time.Time{}
 	}
@@ -351,4 +345,15 @@ func (p *pool) pause(a *agent) (later time.Time) {
 	}
 	p.goPark(a, ev)
 	return time.Time{}
+}
+
+// pauseDeadline is when the turn of ticket's agent is cut short: at the
+// drain's deadline or that of its own move, whichever comes first; zero for
+// neither.
+func (p *pool) pauseDeadline(ticket ident.TicketID) time.Time {
+	at := p.host.Deadline
+	if d := p.departures[ticket]; d != nil && !d.Deadline.IsZero() && (at.IsZero() || d.Deadline.Before(at)) {
+		at = d.Deadline
+	}
+	return at
 }

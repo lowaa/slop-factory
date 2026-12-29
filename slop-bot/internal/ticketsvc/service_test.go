@@ -870,3 +870,36 @@ func TestACancellationRefusedLateSaysTheRestWasSaved(t *testing.T) {
 	assert.Equal(t, "superseded", got.Title)
 	assert.False(t, got.Status.Terminal())
 }
+
+// A ticket this host works that has come to need what it lacks: said of no
+// other ticket, and only where another host could take it.
+func TestATicketOutgrowsTheHostThatWorksIt(t *testing.T) {
+	t.Parallel()
+	r := newSharedRig(t)
+	tk := r.userTicket(t, &tickets.NewTicket{Title: "render"})
+	tk = r.claim(t, tk.ID, &tickets.Machine{ID: "m-den", Provides: []string{"host:den"}})
+	assert.Empty(t, r.svc.OutgrewHost(tk))
+	tk.Needs = []string{"gpu"}
+	assert.Contains(t, r.svc.OutgrewHost(tk), "needs gpu; this host provides")
+	assert.Empty(t, r.svc.UnmetNeeds(tk), "it isn't waiting to start")
+	assert.Empty(t, newRig(t).svc.OutgrewHost(tk), "no other host shares these")
+
+	ended, free := *tk, *tk
+	ended.Status = tickets.StatusDone
+	assert.Empty(t, r.svc.OutgrewHost(&ended))
+	free.ClaimedBy = ""
+	assert.Empty(t, r.svc.OutgrewHost(&free))
+	tk.ClaimedBy = "m-attic"
+	assert.Empty(t, r.svc.OutgrewHost(tk))
+}
+
+func TestATicketTheHostLetGoSaysSo(t *testing.T) {
+	t.Parallel()
+	r := newRigWith(t, sharedYAML)
+	gone := r.userTicket(t, &tickets.NewTicket{Title: "gone"})
+	here := r.userTicket(t, &tickets.NewTicket{Title: "here"})
+	svc := ticketsvc.New(&ticketsvc.Options{Tickets: r.store, Config: r.cfg, User: user, Machine: "m-den",
+		LetGo: func(id ident.TicketID) bool { return id == gone.ID }})
+	assert.Contains(t, svc.UnmetNeeds(gone), "this host let it go for another to work; needing host:")
+	assert.Empty(t, svc.UnmetNeeds(here))
+}

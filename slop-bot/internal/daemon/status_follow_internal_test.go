@@ -46,6 +46,7 @@ type listRecorder struct {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
 		Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error)
+		OutgrewHost(t *tickets.Ticket) string
 	}
 	mu      sync.Mutex
 	queries []*tickets.Query
@@ -63,6 +64,8 @@ func (r *listRecorder) Outstanding(ctx context.Context) (int, error) { return r.
 func (r *listRecorder) Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error) {
 	return r.inner.Unstartable(ctx)
 }
+
+func (r *listRecorder) OutgrewHost(t *tickets.Ticket) string { return r.inner.OutgrewHost(t) }
 
 // Reading each agent's ticket on its own makes a status cost a query per
 // agent.

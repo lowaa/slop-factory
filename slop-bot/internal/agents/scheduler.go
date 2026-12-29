@@ -126,6 +126,9 @@ func (m *Manager) reconcile(ctx context.Context, feed *ticketfeed.Feed) {
 	for _, a := range live {
 		feed.Want(a.Ticket)
 	}
+	for _, id := range m.slots.goneTickets() {
+		feed.Want(id)
+	}
 	m.reconcileWorktreeBranches(ctx)
 	feed.SyncPending(ctx)
 	feed.Ack(ctx)
@@ -158,6 +161,7 @@ func (m *Manager) syncWithRows(ctx context.Context, rows *teamflow.Rows, ticket 
 	case errors.Is(err, tickets.ErrNotFound):
 		t = nil
 		m.slots.setUnassigned(ticket, false)
+		m.syncDeparture(ctx, ticket, nil)
 	case err != nil:
 		return err
 	case t.Status.Terminal():
@@ -168,6 +172,9 @@ func (m *Manager) syncWithRows(ctx context.Context, rows *teamflow.Rows, ticket 
 		if err := m.endedTicket(ctx, t); err != nil {
 			return err
 		}
+	}
+	if t != nil {
+		m.syncDeparture(ctx, ticket, t)
 	}
 	a, err := m.opts.State.Agents.LiveForTicket(ctx, ticket)
 	switch {
@@ -380,6 +387,7 @@ func (m *Manager) evaluate(ctx context.Context) {
 	if m.slots.stopping() {
 		return
 	}
+	m.departReady()
 	if m.slots.hostDraining() {
 		m.drainHost(ctx)
 		return
@@ -589,7 +597,7 @@ func (m *Manager) planStarts(ctx context.Context, rows *teamflow.Rows) *startpla
 	if err != nil {
 		return &startplan.Plan{}
 	}
-	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] })
+	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return taken[t.ID] || m.slots.departs(t.ID) })
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return m.abandonExhaustedReview(ctx, rows, t) })
 	retries := m.startRetries(ctx, ts)
 	ts = slices.DeleteFunc(ts, func(t *tickets.Ticket) bool { return retries[t.ID] })
@@ -625,6 +633,9 @@ func (m *Manager) wantsAgent(ctx context.Context, rows *teamflow.Rows, t *ticket
 			// or a hand-over, not on another agent here.
 			return false
 		}
+	}
+	if m.slots.departs(t.ID) {
+		return false
 	}
 	rules := m.startRules(ctx, rows, false)
 	moved, err := m.moved(ctx, rules.AskMoved([]*tickets.Ticket{t}))

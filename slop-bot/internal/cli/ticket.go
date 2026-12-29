@@ -2,19 +2,24 @@ package cli
 
 import (
 	"bufio"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
+	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
 	"github.com/lowaa/slop-factory/slop-bot/internal/textfmt"
 )
 
@@ -629,24 +634,27 @@ func (a *app) ticketRefreshReviewsCmd() *cobra.Command {
 // it for a harness the user didn't choose.
 func (a *app) ticketMoveCmd() *cobra.Command {
 	var s specFlags
-	var offHost, wip bool
+	var off offHostFlags
 	c := &cobra.Command{
 		Use:   "move <id> (--harness <name> | --off-host)",
 		Short: "Move a started ticket to another harness, or off this host for another to work",
 		Long: "Move a started ticket to another harness. Its agent stops (a turn under way gets agents.move_grace to " +
 			"end), its worktrees and branch are kept, and a new agent starts on the harness given, briefed with a " +
 			"handover. A blank --model or --effort is the new harness's default.\n\n" +
-			"With --off-host, let a ticket go from a host being drained (`slop-bot drain`) to another that shares its " +
-			"tickets, once its agent is paused. Its branches are pushed, a handover is posted on it, its claim is " +
-			"released, and its agent and worktrees here go. It stays, and nothing is released, when something of its work " +
-			"would be lost: --wip commits and pushes uncommitted work, which can't be taken back from a public repo.",
+			"With --off-host, let a ticket go to another host that shares its tickets and has what it needs (say what with " +
+			"`slop-bot ticket set <id> --need`). Its agent is paused when its turn ends: --timeout interrupts a turn still " +
+			"running after that long, and a person attached to it is waited for. Then its branches are pushed, a handover " +
+			"is posted on it, its claim is released, and its agent and worktrees here go. This host doesn't take it back " +
+			"by itself, and its other agents carry on. It stays, with its agent, when something of its work would be " +
+			"lost: --wip commits and pushes uncommitted work, which can't be taken back from a public repo.\n\n" +
+			"The command waits to say how it went. Interrupted, the move goes on without it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if offHost {
-				return a.moveOffHost(cmd, args[0], wip)
+			if err := off.check(cmd); err != nil {
+				return err
 			}
-			if wip {
-				return withExit(exitUsage, errors.New("ticket move: --wip goes with --off-host"))
+			if off.set {
+				return a.moveOffHost(cmd, args[0], &api.MoveOffHost{WIP: off.wip, TimeoutMS: off.timeout.Milliseconds()})
 			}
 			m, err := call(a, cmd, api.MoveTicketRoute, new(s.spec()), control.Params(args[0]))
 			if err != nil {
@@ -661,8 +669,9 @@ func (a *app) ticketMoveCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&s.harness, "harness", "", "harness to move it to")
 	s.addModelEffort(c)
-	c.Flags().BoolVar(&offHost, "off-host", false, "let it go to another host, from one being drained")
-	c.Flags().BoolVar(&wip, "wip", false, "with --off-host: commit uncommitted work and push it too")
+	c.Flags().BoolVar(&off.set, "off-host", false, "let it go to another host")
+	c.Flags().BoolVar(&off.wip, "wip", false, "with --off-host: commit uncommitted work and push it too")
+	c.Flags().DurationVar(&off.timeout, "timeout", 0, "with --off-host: interrupt a turn still running after this long, e.g. 10m")
 	c.MarkFlagsOneRequired("harness", "off-host")
 	for _, f := range []string{"harness", "model", "effort"} {
 		c.MarkFlagsMutuallyExclusive(f, "off-host")
@@ -670,8 +679,30 @@ func (a *app) ticketMoveCmd() *cobra.Command {
 	return c
 }
 
-func (a *app) moveOffHost(cmd *cobra.Command, id string, wip bool) error {
-	m, err := call(a, cmd, api.MoveOffHostRoute, &api.MoveOffHost{WIP: wip}, control.Params(id))
+// offHostFlags are `ticket move --off-host`'s.
+type offHostFlags struct {
+	set, wip bool
+	timeout  time.Duration
+}
+
+func (f *offHostFlags) check(cmd *cobra.Command) error {
+	timed := cmd.Flags().Changed("timeout")
+	switch {
+	case f.wip && !f.set:
+		return withExit(exitUsage, errors.New("ticket move: --wip goes with --off-host"))
+	case timed && !f.set:
+		return withExit(exitUsage, errors.New("ticket move: --timeout goes with --off-host"))
+	case timed && f.timeout < time.Millisecond:
+		return withExit(exitUsage, errors.New("ticket move: --timeout must be more than zero"))
+	}
+	return nil
+}
+
+// moveOffCommand is what lets another host take ticket id.
+func moveOffCommand(id string) string { return "`slop-bot ticket move " + id + " --off-host`" }
+
+func (a *app) moveOffHost(cmd *cobra.Command, id string, req *api.MoveOffHost) error {
+	m, err := a.letGo(cmd, id, req)
 	if err != nil {
 		return err
 	}
@@ -680,6 +711,73 @@ func (a *app) moveOffHost(cmd *cobra.Command, id string, wip bool) error {
 		return err
 	})
 }
+
+// letGo has the daemon let ticket id go, and waits until it has, or says why
+// the ticket stays.
+func (a *app) letGo(cmd *cobra.Command, id string, req *api.MoveOffHost) (*api.MovedOffHost, error) {
+	m, err := call(a, cmd, api.MoveOffHostRoute, req, control.Params(id))
+	if err != nil || m.Waits == nil {
+		return m, err
+	}
+	o := &errWriter{w: cmd.ErrOrStderr()}
+	o.printf("ticket %s leaves this host once its agent is paused: %s\n", id, statusview.HostAgent(m.Waits, a.clock().Now()))
+	o.printf("interrupting this command doesn't stop the move\n")
+	if o.err != nil {
+		return nil, o.err
+	}
+	return a.awaitLetGo(cmd, id, m)
+}
+
+// awaitLetGo follows the event log from before the move, so neither a quick
+// move nor a daemon restart hides how it went.
+func (a *app) awaitLetGo(cmd *cobra.Command, id string, asked *api.MovedOffHost) (*api.MovedOffHost, error) {
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	var out *api.MovedOffHost
+	seq := asked.EventsAfter
+	err = follow(a, cmd, &control.FollowOptions[api.Event]{
+		Open: func(ctx context.Context) (*control.StreamReader[api.Event], error) {
+			q := url.Values{"follow": {""}, "after": {strconv.FormatInt(seq, 10)}}
+			return control.OpenStream(ctx, c, api.EventsRoute, nil, control.Query(q))
+		},
+		Each: func(ev *api.Event, _ []byte) error {
+			seq = ev.Seq
+			if ev.Ticket != id {
+				return nil
+			}
+			switch ev.Type {
+			case api.EventMovedOffHost:
+				var p api.MovedOffHostPayload
+				if err := json.Unmarshal(ev.Payload, &p); err != nil {
+					return err
+				}
+				out = &api.MovedOffHost{Agent: ev.Agent, Pushed: p.Pushed, Needs: p.Needs, Artifacts: p.Artifacts}
+				return errLetGo
+			case api.EventStaysOnHost:
+				var p api.StaysOnHostPayload
+				if err := json.Unmarshal(ev.Payload, &p); err != nil {
+					return err
+				}
+				return errors.New(p.Why)
+			}
+			return nil
+		},
+	})
+	switch {
+	case errors.Is(err, errLetGo):
+		return out, nil
+	case err != nil:
+		return nil, err
+	case cmd.Context().Err() != nil:
+		return nil, cmd.Context().Err()
+	}
+	return nil, errors.New("the daemon closed the event stream; `slop-bot status` shows whether the ticket has left")
+}
+
+// errLetGo ends a wait whose ticket has left.
+var errLetGo = errors.New("the ticket has left this host")
 
 // movedOffText is what became of ticket id, let go for another host.
 func movedOffText(id string, m *api.MovedOffHost) string {
@@ -762,6 +860,9 @@ func flags(t *api.Ticket) string {
 	}
 	if t.UnmetNeeds != "" {
 		fs = append(fs, "not-here")
+	}
+	if t.OutgrewHost != "" {
+		fs = append(fs, "needs-move")
 	}
 	if t.WorkedOn != "" {
 		fs = append(fs, "on:"+t.WorkedOn)
@@ -892,6 +993,10 @@ func writeTicket(w io.Writer, t *api.Ticket) error {
 	}
 	if t.UnmetNeeds != "" {
 		fmt.Fprintf(&b, "- **won't start here:** %s\n", t.UnmetNeeds)
+	}
+	if t.OutgrewHost != "" {
+		fmt.Fprintf(&b, "- **needs another host:** %s. Its agent carries on here; to let another host take it: %s\n",
+			t.OutgrewHost, moveOffCommand(t.ID))
 	}
 	if t.WorkedOn != "" {
 		fmt.Fprintf(&b, "- **worked on:** %s, where its agent is\n", t.WorkedOn)

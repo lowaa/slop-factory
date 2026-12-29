@@ -35,6 +35,9 @@ const (
 	EventReassigned EventType = "agent.reassigned" // AssignmentPayload
 	// EventMovedOffHost is a ticket this host let go of for another to work.
 	EventMovedOffHost EventType = "ticket.moved_off_host" // MovedOffHostPayload
+	// EventStaysOnHost is a ticket that was to leave this host and couldn't:
+	// its agent carries on.
+	EventStaysOnHost EventType = "ticket.stays_on_host" // StaysOnHostPayload
 	// The ticket feed's changes, recorded for the activity view.
 	EventTicketCreated         EventType = "ticket.created"          // TicketFeedPayload
 	EventTicketUpdated         EventType = "ticket.updated"          // TicketFeedPayload
@@ -216,9 +219,16 @@ type MovedPayload struct {
 	Why    string `json:"why"`
 }
 
-// MovedOffHostPayload is EventMovedOffHost's: the branches pushed for it.
+// MovedOffHostPayload is EventMovedOffHost's, as MovedOffHost has them.
 type MovedOffHostPayload struct {
-	Pushed []PushedBranch `json:"pushed,omitempty"`
+	Pushed    []PushedBranch `json:"pushed,omitempty"`
+	Needs     []string       `json:"needs,omitempty"`
+	Artifacts int            `json:"artifacts,omitempty"`
+}
+
+// StaysOnHostPayload is EventStaysOnHost's.
+type StaysOnHostPayload struct {
+	Why string `json:"why"`
 }
 
 // HeldPayload is EventHeld's: the ticket waits for Harness's plan window

@@ -202,10 +202,10 @@ type TicketServiceClient interface {
 	// ShareTicket publishes the ticket as a GitHub issue.
 	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
 	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
-	// MoveTicketOffHost lets go of a ticket on a host being drained, for
-	// another host to work: its branches are pushed, a hand-over is posted on
-	// it, its claim is released and its paused agent ends. It is refused,
-	// saying why, when something of the ticket's is only on this host.
+	// MoveTicketOffHost lets go of a ticket for another host to work: its
+	// agent is paused, its branches are pushed, a hand-over is posted on it,
+	// its claim is released and its agent ends. It stays, saying why, when
+	// something of the ticket's is only on this host.
 	MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error)
 }
 
@@ -238,10 +238,10 @@ type TicketServiceHandler interface {
 	// ShareTicket publishes the ticket as a GitHub issue.
 	ShareTicket(context.Context, *v1.ShareTicketRequest) (*v1.ShareTicketResponse, error)
 	UnshareTicket(context.Context, *v1.UnshareTicketRequest) (*v1.UnshareTicketResponse, error)
-	// MoveTicketOffHost lets go of a ticket on a host being drained, for
-	// another host to work: its branches are pushed, a hand-over is posted on
-	// it, its claim is released and its paused agent ends. It is refused,
-	// saying why, when something of the ticket's is only on this host.
+	// MoveTicketOffHost lets go of a ticket for another host to work: its
+	// agent is paused, its branches are pushed, a hand-over is posted on it,
+	// its claim is released and its agent ends. It stays, saying why, when
+	// something of the ticket's is only on this host.
 	MoveTicketOffHost(context.Context, *v1.MoveTicketOffHostRequest) (*v1.MoveTicketOffHostResponse, error)
 }
 

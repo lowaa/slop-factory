@@ -4,6 +4,7 @@ package slopbot.v1;
 
 import "google/protobuf/timestamp.proto";
 import "slopbot/v1/common.proto";
+import "slopbot/v1/daemon.proto";
 import "slopbot/v1/debt.proto";
 import "slopbot/v1/options.proto";
 
@@ -63,10 +64,10 @@ service TicketService {
   rpc UnshareTicket(UnshareTicketRequest) returns (UnshareTicketResponse) {
     option (caller) = CALLER_USER_ONLY;
   }
-  // MoveTicketOffHost lets go of a ticket on a host being drained, for
-  // another host to work: its branches are pushed, a hand-over is posted on
-  // it, its claim is released and its paused agent ends. It is refused,
-  // saying why, when something of the ticket's is only on this host.
+  // MoveTicketOffHost lets go of a ticket for another host to work: its
+  // agent is paused, its branches are pushed, a hand-over is posted on it,
+  // its claim is released and its agent ends. It stays, saying why, when
+  // something of the ticket's is only on this host.
   rpc MoveTicketOffHost(MoveTicketOffHostRequest) returns (MoveTicketOffHostResponse) {
     option (caller) = CALLER_USER_ONLY;
   }
@@ -118,6 +119,8 @@ message Ticket {
   // On CreateTicket, how the new ticket's place in the team workflow was
   // decided.
   WorkflowChoice workflow_choice = 32;
+  // What it has come to need that this host, which works it, lacks.
+  string outgrew_host = 33;
 }
 
 // WorkflowChoice is whether a new ticket started in the team workflow, and
@@ -452,16 +455,22 @@ message MoveTicketOffHostRequest {
   string id = 1;
   // Commit and push uncommitted work, which otherwise keeps the ticket here.
   bool wip = 2;
+  // Cut its agent's turn short after this long; 0 waits for it to end.
+  int64 timeout_ms = 3;
 }
 
 message MoveTicketOffHostResponse {
-  // The agent that worked it here, ended.
+  // The agent that worked it here, ended unless waits is set.
   string agent = 1;
   repeated PushedBranch pushed = 2;
   // What a host must provide to take it.
   repeated string needs = 3;
   // How many of the ticket's artifacts stay in this host's store.
   int64 artifacts = 4;
+  // What the move waits for the agent to end, on a host in service. An event
+  // of the ticket after events_after then says how it went.
+  HostAgent waits = 5;
+  int64 events_after = 6;
 }
 
 // PushedBranch is a branch pushed for another host to carry on from.

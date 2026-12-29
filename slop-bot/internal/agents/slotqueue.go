@@ -103,7 +103,7 @@ func (p *pool) harnessHolds(a *agent) bool {
 // Keep a waiter's FIFO place, but let other agents use this pool until what
 // it waits for clears.
 func (p *pool) held(w slotWait) bool {
-	if p.away[w.ticket] {
+	if p.away[w.ticket] || p.departures[w.ticket] != nil {
 		return true
 	}
 	a := p.live[w.agent]

@@ -163,17 +163,6 @@ func TestAMoveOffTheHostIsRefused(t *testing.T) {
 		require.ErrorIs(t, err, agents.ErrStaysHere)
 		assert.ErrorContains(t, err, "no other host")
 	})
-	t.Run("of a host not draining", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t, sharedYAML)
-		_, p := f.waitingAgent("t", nil)
-		for range 2 {
-			_, err := f.moveOff(p.Ticket, false)
-			require.ErrorIs(t, err, agents.ErrStaysHere)
-			assert.ErrorContains(t, err, "slop-bot drain")
-			f.cordon()
-		}
-	})
 	t.Run("of an agent still in its turn", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, sharedYAML)

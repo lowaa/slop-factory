@@ -83,6 +83,9 @@ func (m *Manager) move(ctx context.Context, req *MoveRequest, automatic ident.Ag
 		return nil, fmt.Errorf("%w: agent %s is starting, attaching or moving", ErrNotMovable, a.ID)
 	}
 	defer r.move.Unlock()
+	if m.Leaving(req.Ticket) {
+		return nil, fmt.Errorf("%w: %w", ErrNotMovable, ErrLeavingHost)
+	}
 	t, err := m.opts.Tickets.Get(ctx, req.Ticket)
 	if err != nil {
 		return nil, err

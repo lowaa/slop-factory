@@ -19,7 +19,8 @@ import (
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
-// A host being drained can let its tickets go to the others that share them.
+// A host can let a ticket go to the others that share its tickets: a drained
+// host any of them, one in service those the user names (departure.go).
 // What the next agent needs has to leave this host first: the branches are
 // pushed, and a hand-over goes on the ticket. Only then is the claim
 // released, so two hosts never work one ticket, and only then does the
@@ -45,16 +46,19 @@ type HostMoveRequest struct {
 	// WIP commits and pushes uncommitted work, which otherwise keeps the
 	// ticket here.
 	WIP bool
+	// Timeout cuts its agent's turn short after that long; zero waits for
+	// it to end.
+	Timeout time.Duration
 }
 
 func staysHere(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrStaysHere, fmt.Sprintf(format, args...))
 }
 
-// MoveOffHost lets go of a paused agent's ticket for another host to work.
-// Only a host being drained does: its agents are stopped, so nothing changes
-// the worktrees meanwhile, and it starts nothing, so it doesn't take the
-// ticket straight back.
+// MoveOffHost lets go of a ticket for another host to work. On a host being
+// drained its agent is paused already, and the ticket has left when this
+// returns. On any other the agent is paused first: the answer then says what
+// that waits for (Waits), and an event says how it went.
 func (m *Manager) MoveOffHost(ctx context.Context, p ident.Principal, req *HostMoveRequest) (*api.MovedOffHost, error) {
 	if !p.IsUser() {
 		return nil, ErrUserOnly
@@ -62,13 +66,21 @@ func (m *Manager) MoveOffHost(ctx context.Context, p ident.Principal, req *HostM
 	if !m.shared() {
 		return nil, staysHere("no other host shares this one's tickets")
 	}
-	if !m.slots.hostDraining() {
-		return nil, staysHere("only a host being drained lets its tickets go: `slop-bot drain` first")
+	if req.Timeout < 0 {
+		return nil, ErrDrainTimeout
+	}
+	if !m.slots.hostDraining() || m.Leaving(req.Ticket) {
+		return m.startLeaving(ctx, req)
 	}
 	rec, err := m.agentToMove(ctx, req.Ticket, "only a ticket with a paused agent here moves")
 	if err != nil {
 		return nil, err
 	}
+	return m.movePaused(ctx, rec, &leaving{m: m, wip: req.WIP})
+}
+
+// movePaused is l's move, of the ticket of rec, a paused agent.
+func (m *Manager) movePaused(ctx context.Context, rec *state.Agent, l *leaving) (*api.MovedOffHost, error) {
 	// The ticket's start place, held to the end: an uncordon meanwhile can't
 	// resume the agent, nor start another.
 	_, done, err := m.claimStart(ctx, rec.Ticket, rec.Pool)
@@ -91,14 +103,19 @@ func (m *Manager) MoveOffHost(ctx context.Context, p ident.Principal, req *HostM
 	}
 	defer r.move.Unlock()
 	r.handled(ctx)
-	if st := r.status.Load(); !st.Parked || st.Resuming || st.Ending || st.Ended {
+	st := r.status.Load()
+	if st.Ending || st.Ended {
+		return nil, fmt.Errorf("%w: %w: agent %s", ErrNotMovable, ErrAgentFinishing, rec.ID)
+	}
+	if !st.Parked || st.Resuming {
 		return nil, fmt.Errorf("%w: agent %s isn't paused yet (`slop-bot drain --wait`)", ErrNotMovable, rec.ID)
 	}
 	// Read again: it may have changed while its start settled.
 	if rec, err = m.opts.State.Agents.Get(ctx, rec.ID); err != nil {
 		return nil, err
 	}
-	return m.leaveHost(ctx, &leaving{m: m, r: r, rec: rec, wip: req.WIP})
+	l.r, l.rec = r, rec
+	return m.leaveHost(ctx, l)
 }
 
 // leaving is one ticket's move off this host.
@@ -107,6 +124,9 @@ type leaving struct {
 	r   *agent
 	rec *state.Agent
 	wip bool
+	// departure is the ticket's, on a host in service: what the host
+	// remembers it by. nil on one being drained.
+	departure *state.Departure
 
 	ticket *tickets.Ticket
 	// waiting are the messages its agent hasn't had.
@@ -119,6 +139,15 @@ func (m *Manager) leaveHost(ctx context.Context, l *leaving) (*api.MovedOffHost,
 	var err error
 	if l.ticket, err = m.opts.Tickets.Get(ctx, l.rec.Ticket); err != nil {
 		return nil, err
+	}
+	if l.releasedAlready() {
+		// A restart cut the move short after its last step that can fail
+		// for good: all is pushed, and the handover posted.
+		if err := l.reopen(ctx); err != nil {
+			return nil, err
+		}
+		l.end(context.WithoutCancel(ctx))
+		return &api.MovedOffHost{Agent: string(l.rec.ID), Needs: l.ticket.Needs}, nil
 	}
 	if err := l.mayLeave(ctx); err != nil {
 		return nil, err
@@ -134,6 +163,12 @@ func (m *Manager) leaveHost(ctx context.Context, l *leaving) (*api.MovedOffHost,
 	}
 	l.end(context.WithoutCancel(ctx))
 	return &api.MovedOffHost{Agent: string(l.rec.ID), Pushed: l.pushed, Needs: l.ticket.Needs, Artifacts: l.note.Artifacts}, nil
+}
+
+// releasedAlready reports whether an earlier try got as far as releasing the
+// claim.
+func (l *leaving) releasedAlready() bool {
+	return l.departure != nil && !l.departure.LeftAt.IsZero() && l.ticket.ClaimedBy != l.m.opts.Machine
 }
 
 // mayLeave refuses a ticket with something only this host has, or that no
@@ -276,10 +311,23 @@ func (l *leaving) handOver(ctx context.Context) error {
 // takes the ticket back.
 func (l *leaving) letGo(ctx context.Context) error {
 	m, t := l.m, l.ticket
+	if d := l.departure; d != nil {
+		// Recorded first: a host that comes back between the two mustn't
+		// take the ticket for one whose claim it lost.
+		d.LeftAt = m.opts.Clock.Now()
+		if err := m.opts.State.Settings.SetDeparture(ctx, t.ID, d); err != nil {
+			return err
+		}
+	}
 	if _, err := m.opts.Tickets.Release(ctx, ident.UserPrincipal(), t.ID, m.opts.Machine); err != nil {
 		return fmt.Errorf("agents: releasing ticket %s: %w", t.ID, err)
 	}
-	if t.Status != tickets.StatusInProgress {
+	return l.reopen(ctx)
+}
+
+func (l *leaving) reopen(ctx context.Context) error {
+	m, t := l.m, l.ticket
+	if t.Status != tickets.StatusInProgress || hosts.Other(t, m.opts.Machine) != "" {
 		return nil
 	}
 	open := tickets.StatusOpen
@@ -299,7 +347,7 @@ func (l *leaving) end(ctx context.Context) {
 	m.revokeMerge(ctx, l.rec.Ticket)
 	l.r.post(agentfsm.End{When: l.r.now(), Reason: movedOffReason, Forced: true})
 	l.r.awaitEnd(ctx)
-	m.notify.event(ctx, string(api.EventMovedOffHost), l.rec.ID, l.rec.Ticket, &api.MovedOffHostPayload{Pushed: l.pushed})
+	m.notify.event(ctx, string(api.EventMovedOffHost), l.rec.ID, l.rec.Ticket, l.moved())
 	now, err := m.unread(ctx, l.rec.ID)
 	if err != nil {
 		m.opts.Logger.Warn("agents: reading what came for a moved agent", "agent", l.rec.ID, "err", err)
@@ -311,4 +359,12 @@ func (l *leaving) end(ctx context.Context) {
 		m.notify.tellUser(ctx, l.rec.ID, fmt.Sprintf("ticket %s left this host as a message from %s came for its agent, which won't have it:\n%s",
 			l.rec.Ticket, msg.From, msgfmt.Quote(msg.Body)))
 	}
+}
+
+func (l *leaving) moved() *api.MovedOffHostPayload {
+	p := &api.MovedOffHostPayload{Pushed: l.pushed, Needs: l.ticket.Needs}
+	if l.note != nil {
+		p.Artifacts = l.note.Artifacts
+	}
+	return p
 }

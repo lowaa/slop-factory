@@ -210,6 +210,11 @@ type AgentStatus struct {
 	// Drain is, on a draining host, DrainPaused or what the drain waits for
 	// the agent to end (DoingTurn and the rest).
 	Drain string `json:"drain,omitempty"`
+	// LeavingHost is an agent paused, or to be once its turn ends, for its
+	// ticket to go to another host.
+	LeavingHost bool `json:"leaving_host,omitempty"`
+	// OutgrewHost is what its ticket has come to need that this host lacks.
+	OutgrewHost string `json:"outgrew_host,omitempty"`
 	// NetworkSince is when the agent's harness lost its API, nil while it has
 	// it. NextTryAt is when slop-bot tries its turn again (state
 	// network_wait); nil in a turn, where the harness is trying.
@@ -233,6 +238,9 @@ var drainLabels = map[string]string{
 func (a *AgentStatus) StateLabel() string {
 	if a.NotAssigned {
 		return a.State + " (stopped: " + AssignmentText(a.Assignee) + ")"
+	}
+	if a.LeavingHost {
+		return a.State + " (leaving this host)"
 	}
 	if what, ok := drainLabels[a.Drain]; ok {
 		return a.State + " (" + what + ")"

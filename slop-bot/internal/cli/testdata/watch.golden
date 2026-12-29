@@ -18,6 +18,7 @@
 [09:30:05] carrying on: its ticket is assigned to you again
 [09:30:05] ticket moved: claude-code → codex (claude-code was held by its plan limit for 30m)
 [09:30:05] ticket moved off this host (pushed app slop-bot/t1/work)
+[09:30:05] ticket stays on this host (only this host has some of ticket 1's work)
 [09:30:05] ticket sync failed: ticket backend: 503 (retry in 30s)
 [09:30:05] transcript retained
 [09:30:05] parked (was idle)

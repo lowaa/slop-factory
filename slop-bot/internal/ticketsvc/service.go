@@ -77,6 +77,9 @@ type Options struct {
 	// Workflow says which tickets are in the team workflow, for the rules
 	// that apply only there; nil is none.
 	Workflow *teamflow.Membership
+	// LetGo reports whether this host let a ticket go for another to work;
+	// nil is none.
+	LetGo func(ident.TicketID) bool
 }
 
 // Service applies slop-bot's ticket rules over a ticketing system.
@@ -488,12 +491,31 @@ func (s *Service) WorkedOn(t *tickets.Ticket) string {
 // UnmetNeeds says why t won't start on this host: it needs what the host
 // doesn't have (hosts.Lacks). Blank when it can, or when it isn't waiting for a host:
 // it has ended, or a machine (this one, before its needs changed, or
-// another) already works it.
+// another) already works it. Nor does one start here that the host let go of
+// for another to work.
 func (s *Service) UnmetNeeds(t *tickets.Ticket) string {
 	if t.Status.Terminal() || t.ClaimedBy != "" {
 		return ""
 	}
-	return hosts.Lacks(t, s.o.Config.Current(), s.o.Loaded)
+	cfg := s.o.Config.Current()
+	if lacks := hosts.Lacks(t, cfg, s.o.Loaded); lacks != "" {
+		return lacks
+	}
+	if s.o.LetGo != nil && s.o.LetGo(t.ID) {
+		return fmt.Sprintf("this host let it go for another to work; needing %s brings it back", tickets.HostLabel(cfg.Host.EffectiveName()))
+	}
+	return ""
+}
+
+// OutgrewHost says what t, which this host works, has come to need since it
+// was claimed that the host doesn't have; "" for nothing. Its agent carries
+// on: whether to move it to a host that has it is the user's to say.
+func (s *Service) OutgrewHost(t *tickets.Ticket) string {
+	cfg := s.o.Config.Current()
+	if !cfg.Ticketing.Shared() || t.Status.Terminal() || t.ClaimedBy != s.o.Machine {
+		return ""
+	}
+	return hosts.Lacks(t, cfg, s.o.Loaded)
 }
 
 // Unstartable is a ticket this host can't start, and why (UnmetNeeds).

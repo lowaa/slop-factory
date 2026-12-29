@@ -246,6 +246,10 @@ message AgentStatus {
   // assignee is who has it, empty for no one.
   bool not_assigned = 22;
   string assignee = 23;
+  // Paused, or to be once its turn ends, for its ticket to go to another host.
+  bool leaving_host = 24;
+  // What its ticket has come to need that this host lacks.
+  string outgrew_host = 25;
 }
 
 message PoolUsage {

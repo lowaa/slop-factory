@@ -56,7 +56,11 @@ the claim is refused if that isn't enough.
 You can change what a ticket needs at any time (`ticket set --need`). An agent
 already working it carries on here, through restarts and moves to another
 harness, since its worktrees are on this host. The change counts the next time
-the ticket is started afresh.
+the ticket is started afresh. Where hosts [share their tickets](slop_tickets.md),
+`ticket set`, `ticket show` and `status` say so of a ticket worked on a host that
+no longer has what it needs, and name the command that
+[moves it](#moving-a-ticket-to-another-host). It is never moved by itself: a move
+ends the agent's conversation and pushes its branches.
 
 An agent may say which capabilities its own ticket, or one it filed that
 hasn't started, needs. Only you can pin a ticket to a host or lift a pin. A
@@ -793,13 +797,22 @@ them up unless you [move them](#moving-a-ticket-to-another-host).
 
 ### Moving a ticket to another host
 
-Where hosts [share their tickets](slop_tickets.md), a drained one can let its
-tickets go for the others to work: `slop-bot ticket move <id> --off-host` for
-one whose agent is paused, or `slop-bot drain --move` for all of them once the
-host is drained. Only you can. You don't name the host: any that
-[provides what the ticket needs](#where-a-ticket-runs) takes it.
+Where hosts [share their tickets](slop_tickets.md), one can let its tickets go
+for the others to work: `slop-bot ticket move <id> --off-host` for one of them,
+or `slop-bot drain --move` for all of them once the host is drained. Only you
+can. You don't name the host: any that
+[provides what the ticket needs](#where-a-ticket-runs) takes it. To choose, set
+what it needs first: `slop-bot ticket set <id> --need gpu`, or
+`--need host:<name>` for one host.
 
-In this order, so that a move cut short loses nothing:
+On a host in service, `--off-host` pauses that ticket's agent alone, by the
+rules a drain has: a turn is left to end unless `--timeout` is given, and a
+person attached is waited for. The host isn't cordoned, and its other agents
+carry on. The daemon sees the move through, a restart included, so you can
+interrupt the command. To call it off before the agent is paused, pin the ticket
+here (`--need host:<this host>`): it then stays.
+
+Then, in this order, so that a move cut short loses nothing:
 
 1. The ticket's own [branches](#branch-names) are pushed from each of its
    worktrees, never forced.
@@ -811,12 +824,20 @@ In this order, so that a move cut short loses nothing:
 4. The paused agent ends, and its worktrees here are removed. `uncordon` doesn't
    bring it back.
 
+A host in service doesn't start a ticket it let go of again, even if it has all
+the ticket needs. `status` lists it as waiting for another host until one takes
+it. After that it is like any ticket, and may come back if that host lets it go.
+To bring one back that nobody took, pin it here with `--need host:<this host>`;
+you can lift the pin once it has started. A drained host starts its untaken
+tickets again after `uncordon`.
+
 The next agent starts a new conversation in new worktrees, and asks again what
 still needs an answer. A ticket that was `in_progress` starts there at once if
 there is room; another host may take five minutes to notice one that was
 `preparing` or `open`.
 
-The ticket **stays**, and you are told why, when:
+The ticket **stays**, its agent carrying on unless the host is drained, and you
+are told why, when:
 
 - it has uncommitted or untracked files. `--wip` commits them to the ticket's
   branch and pushes that too. It is off by default, as what a public repo has

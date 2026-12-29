@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/agents"
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
@@ -404,7 +405,7 @@ func (tr *ticketRoutes) move(r *control.Request, in *api.AgentSpec) (*api.MovedT
 }
 
 func (tr *ticketRoutes) moveOffHost(r *control.Request, in *api.MoveOffHost) (*api.MovedOffHost, error) {
-	return tr.mover.MoveOffHost(r.Context(), r.By, &agents.HostMoveRequest{Ticket: ticketID(r), WIP: in.WIP})
+	return tr.mover.MoveOffHost(r.Context(), r.By, &agents.HostMoveRequest{Ticket: ticketID(r), WIP: in.WIP, Timeout: time.Duration(in.TimeoutMS) * time.Millisecond})
 }
 
 func changeSummary(ch *tickets.TicketChange) string {
