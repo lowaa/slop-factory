@@ -6,6 +6,7 @@
 
     uv run fetch.py DIRECTORY         # what clips.json lists, checked against it
     uv run fetch.py --pin DIRECTORY   # chooses them again, and writes clips.json
+    uv run fetch.py --others DIRECTORY  # 2.4 GB: other people's words, to choose limits on
 
 Common Voice 17 (Mozilla, CC0): everyone in the English test set whose accent
 is given as Australian, and 300 clips from all over the training set. Smart
@@ -22,6 +23,7 @@ import hashlib
 import io
 import itertools
 import json
+import shutil
 import sys
 import tarfile
 import time
@@ -41,6 +43,11 @@ PINS = Path(__file__).with_name("clips.json")
 RATE = 16000
 WORDS = "https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_test_set_v0.02.tar.gz"
 WORDS_SHA256 = "cc2a00c1147c2254e9be3fa0f779d8c17421dc349b86366567a8edfa9acd51df"
+# All of it, by some 2,600 people. testing_list.txt has the recordings of the test set.
+ALL_WORDS = "https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz"
+ALL_WORDS_SHA256 = "af14739ee7dc311471de98f5f9d2c9191b18aedfe957f4a6ff791c709868ff58"
+OTHERS = ("stop", "up", "off", "go", "down", "left")
+OTHER_PEOPLE_EACH = 300
 # Of each word there are about 400, by some 150 people: one of each person's.
 PEOPLE_EACH = 150
 PEOPLE = "\"language\"='eng' AND \"synthetic\"=false AND \"endpoint_bool\"="
@@ -110,11 +117,43 @@ def fetch_words(to: Path) -> None:
             soundfile.write(to / "words" / word / f"{n}.wav", samples, rate, subtype="PCM_16")
 
 
+def fetch_others(to: Path) -> None:
+    """Writes to/others/WORD/N.wav, of people who say nothing in the test set."""
+    kept = to / "speech_commands_v0.02.tar.gz"
+    if not kept.exists():
+        part = kept.with_suffix(".part")
+        with urllib.request.urlopen(ALL_WORDS, timeout=60) as answer, part.open("wb") as file:
+            shutil.copyfileobj(answer, file, 1 << 20)
+        part.rename(kept)
+    with kept.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != ALL_WORDS_SHA256:
+            sys.exit(f"fetch.py: {kept} isn't the version it was")
+    said: dict[str, dict[str, bytes]] = {word: {} for word in OTHERS}
+    tested: set[str] = set()
+    with tarfile.open(kept, mode="r|gz") as archive:
+        for member in archive:
+            path = Path(member.name)
+            if path.name == "testing_list.txt":
+                tested = {Path(line).name.partition("_")[0] for line in archive.extractfile(member).read().decode().split()}
+            elif path.parent.name in said and path.name.endswith("_nohash_0.wav"):
+                said[path.parent.name][path.name.partition("_")[0]] = archive.extractfile(member).read()
+    if not tested:
+        sys.exit("fetch.py: nothing says who is in the test set")
+    for word, people in said.items():
+        (to / "others" / word).mkdir(parents=True, exist_ok=True)
+        for n, person in enumerate(sorted(people.keys() - tested)[:OTHER_PEOPLE_EACH]):
+            samples, rate = soundfile.read(io.BytesIO(people[person]), dtype="int16")
+            soundfile.write(to / "others" / word / f"{n}.wav", samples, rate, subtype="PCM_16")
+
+
 def main() -> None:
     args = sys.argv[1:]
     pin = "--pin" in args
-    to = Path([a for a in args if a != "--pin"][0])
+    to = Path([a for a in args if not a.startswith("--")][0])
     to.mkdir(parents=True, exist_ok=True)
+    if "--others" in args:
+        fetch_others(to)
+        return
     clips: list[dict] = []
     with ThreadPoolExecutor(8) as pool:
         for name, dataset, config, split, where, most, offsets in SETS:

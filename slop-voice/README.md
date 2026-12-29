@@ -440,7 +440,8 @@ as soon as somebody talks for longer. A profile that sends voice off this machin
 never used for it. The log has numbers alone:
 
 - `a short order was heard over a reply speech=128ms level_db=-31 after=210ms sure=0.87 clean=true still=true into=6.4s delay=40ms own=none rule=usual`:
-  `sure` is how sure the engine was of the words, `clean` is that no other sound as
+  `sure` is how sure the engine was of the words, on
+  [a scale of its own](accuracy/README.md#a-word-said-alone) for Parakeet, `clean` is that no other sound as
   loud came in the 10 s before, `still` that no
   speech or noise did for 3 s of the reply, `into` how long the reply had gone on, and
   `after` is from the end of the word. `delay` is how far behind the browser said the
@@ -801,8 +802,8 @@ tests have every voice speak and compare how technical terms are said with
 `engines/transcribe_host.c` is the program around it, and `wire.go` says what goes between
 the two. The engine is given the card's PCI address, says itself if it isn't there, and the
 kernel is asked as well. What a model says of how sure it is differs from one to the next,
-and `sure.go` makes one scale of it: before you add a model, look there and at
-[accuracy](accuracy/README.md#how-sure-parakeet-is).
+and `sure.go` makes one scale of it, with another for a word said alone: before you add a
+model, look there and at [accuracy](accuracy/README.md#how-sure-parakeet-is).
 `SLOP_VOICE_REAL_TRANSCRIBE=<directory>` runs its tests of the installed program, and the
 [accuracy tests](accuracy/README.md) those that need a model.
 

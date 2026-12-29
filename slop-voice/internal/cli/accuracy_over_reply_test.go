@@ -293,30 +293,32 @@ func TestAccuracyOfAnEarlyStop(t *testing.T) {
 	})
 }
 
+// readTimed is text as a voice says it, and when each word is played by aside.over.
+func readTimed(t *testing.T, kokoro provider.Synthesiser, text, voice string) ([]int16, []doubt.Said) {
+	t.Helper()
+	said, words := &recorder{}, []doubt.Said{}
+	when := func(sample int64) time.Time {
+		return time.Unix(1, 0).Add(time.Second/2 + time.Duration(sample)*time.Second/time.Duration(kokoro.Encoding().SampleRate))
+	}
+	require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice, Place: func(_ int64, more []provider.WordAt) {
+		for _, w := range more {
+			words = append(words, doubt.Said{Text: w.Text, From: when(w.From), To: when(w.To)})
+		}
+	}}, said))
+	require.NotEmpty(t, words, "engines/onnx.sh builds an engine that tells")
+	return resampled(said.pcm, kokoro.Encoding().SampleRate), words
+}
+
 // TestAccuracyOfAReplysOwnStop has it known when a reply said "stop".
 func TestAccuracyOfAReplysOwnStop(t *testing.T) {
 	r := newRealSaying(t, realTranscriber(t), 200*time.Millisecond, replyVoices)
 	kokoro, _, err := r.set.Synthesiser("")
 	require.NoError(t, err)
-	// read is text as a voice says it, and when each word is played by aside.over.
-	read := func(t *testing.T, text, voice string) ([]int16, []doubt.Said) {
-		said, words := &recorder{}, []doubt.Said{}
-		when := func(sample int64) time.Time {
-			return time.Unix(1, 0).Add(time.Second/2 + time.Duration(sample)*time.Second/time.Duration(kokoro.Encoding().SampleRate))
-		}
-		require.NoError(t, kokoro.Synthesise(t.Context(), &provider.Speech{Text: content.NewText(text), Voice: voice, Place: func(_ int64, more []provider.WordAt) {
-			for _, w := range more {
-				words = append(words, doubt.Said{Text: w.Text, From: when(w.From), To: when(w.To)})
-			}
-		}}, said))
-		require.NotEmpty(t, words, "engines/onnx.sh builds an engine that tells")
-		return resampled(said.pcm, kokoro.Encoding().SampleRate), words
-	}
 	files, err := filepath.Glob(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "words", "stop", "*.wav"))
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
 	text := "Stop signs were first used in Detroit. They were white, and later yellow. Red came much later, once a dye was found that didn't fade."
-	behind, played := read(t, text, replyVoices[0])
+	behind, played := readTimed(t, kokoro, text, replyVoices[0])
 	for _, from := range []float64{1.5, 2} {
 		t.Run(fmt.Sprintf("stop %v s into it", from), func(t *testing.T) {
 			t.Parallel()
@@ -344,7 +346,7 @@ func TestAccuracyOfAReplysOwnStop(t *testing.T) {
 			"Stop, look and listen. That is what we were told. Do not stop on the track, and never stop looking.",
 			"You asked how to end it. Press stop once. Press stop twice to clear it, and hold stop to shut it down.",
 		} {
-			pcm, words := read(t, text, voice)
+			pcm, words := readTimed(t, kokoro, text, voice)
 			said = append(said, echo{text, at(-21, pcm), words})
 		}
 	}

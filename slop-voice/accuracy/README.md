@@ -23,6 +23,15 @@ know either) and the rest, by the words `names.json` tags in each sentence.
 [words with an r that Australians don't sound](#words-with-an-unsounded-r) with the rest.
 `uv run --script accuracy/test_score.py` tests it.
 
+To choose how sure a model has to be of an order, use other people than the tests above
+do, or they judge themselves. `--others` gets 300 for each of six words (2.4 GB to
+download):
+
+```sh
+uv run accuracy/fetch.py --others /tmp/clips
+SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=parakeet-ultra go test ./internal/cli -run SurenessOfAnOrder -v -count=1
+```
+
 To compare another model, `candidates.yaml` has a few, which
 `SLOP_VOICE_ACCURACY_MODEL` names:
 
@@ -51,6 +60,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=<its name there> \
 | stop over a reply | "stop" said by 150 people over a reply, at five levels and with two of echo, and the echo of 88 replies, all through or in patches | that 80% at -30 dB or louder end the reply, and no more false stops than below |
 | an early stop | the same 150 people 1 to 2.5 s into a reply that says "stop" too, and again 1.5 to 2 s later, and the echo of 80 replies that say it two or three times | that 88% end one that says it later on at the first try, that 25% end one that starts with it at the first or second, and that no echo does |
 | a reply's own "stop" | the same 150 people 1.5 and 2 s into a reply that starts with "stop", when it is known when that was played, and the echo in patches of 24 replies that say it more than once, cut in six ways, up to 1 s late | that 80% end it at the first try, and that no more echoes do than was measured, give or take chance |
+| how sure of an order | 300 other people say "stop" and five other words over a reply, and the echo in patches of 48 other replies, cut in four ways at three levels | nothing: it shows how sure the model is of what it writes down as an order |
 | engines keep to themselves | one sentence, while it watches the engine | that the engine opens no network connection and writes no file |
 | scraps | 150 ms to a second cut from the middle of a sentence, and silence, hiss and taps | that at most 3 of 60 up to 300 ms are sent, "stop" aside, never a stock phrase, and nothing that isn't speech |
 | length of speech | the scraps up to 700 ms and the single words | nothing: it shows how much speech the detector finds in each. It needs no transcriber |

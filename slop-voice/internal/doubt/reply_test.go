@@ -56,6 +56,11 @@ func TestAnOrderToBeSilent(t *testing.T) {
 	assert.Equal(t, "in the reply", judge(unsure, clean, "I'll stop the server.").Not)
 	assert.Equal(t, "not sure", judge(sounded("Stop.", 0.2), clean).Not)
 	assert.Equal(t, "other words", judge(sounded("Top.", 1), clean).Not)
+	alone := sounded("Stop.", 0.3)
+	alone.Alone = 0.6
+	j := judge(alone, quiet, "The build is green.")
+	assert.Empty(t, j.Not, "its engine is surer of a word said alone than it says")
+	assert.InDelta(t, 0.6, j.Sure, 0)
 	for aloud, want := range map[string]struct{ stop, stopIt, quiet bool }{
 		"I'll stop the server.":              {false, false, true},
 		"I'll stop the server and check it.": {false, false, true},

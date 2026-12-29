@@ -40,8 +40,8 @@ type host struct {
 	// turn is held to talk to it. It isn't a mutex, as whoever waits for it may be
 	// cancelled.
 	turn chan struct{}
-	// sure is how to read what the model says of a token, or nil, once it is loaded.
-	sure     func(p float64) float64
+	// sure is how to read what the model says of a token, once it is loaded.
+	sure     *sureness
 	patience time.Duration
 	close    sync.Once
 }
@@ -70,7 +70,7 @@ func (h *host) load() error {
 		return errFailed
 	}
 	status := m.status()
-	h.sure = sureness(m.text(), m.text())
+	h.sure = surenessOf(m.text(), m.text())
 	switch {
 	case status == statusNoCard:
 		return placed.ErrNoCard

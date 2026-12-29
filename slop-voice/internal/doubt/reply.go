@@ -1,6 +1,7 @@
 package doubt
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -127,7 +128,7 @@ type Judgement struct {
 
 // Judge says what said was, a sound over replies that ended at at.
 func (o *Orders) Judge(said *provider.Transcription, replies []Reply, over *Over, at time.Time) *Judgement {
-	j := &Judgement{Sure: leastSure(said)}
+	j := &Judgement{Sure: cmp.Or(said.Alone, leastSure(said))}
 	if !silencing(said) {
 		j.Not = "other words"
 		return j
