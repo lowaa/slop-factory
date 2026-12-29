@@ -40,6 +40,7 @@ var watchGolden = []struct {
 	{api.EventReassigned, `{"assignee":"ada"}`},
 	{api.EventMoved, `{"from":"claude-code","to":"codex","why":"claude-code was held by its plan limit for 30m"}`},
 	{api.EventMovedOffHost, `{"pushed":[{"repo":"app","branch":"slop-bot/t1/work"}]}`},
+	{api.EventStaysOnHost, `{"why":"only this host has some of ticket 1's work"}`},
 	{api.EventSyncFailed, `{"error":"ticket backend: 503","retry_in":"30s"}`},
 	{api.EventRetained, ``},
 	{api.EventParked, `{"state":"idle"}`},

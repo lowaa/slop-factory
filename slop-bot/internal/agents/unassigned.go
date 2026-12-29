@@ -63,7 +63,7 @@ func (m *Manager) syncAssignment(ctx context.Context, a *state.Agent, t *tickets
 }
 
 // pausedError says why a parked agent isn't resumed for a person, if it
-// isn't: its host drains, or its ticket isn't the user's.
+// isn't: its host drains, or its ticket isn't the user's, or is leaving.
 func (m *Manager) pausedError(id ident.AgentID) error {
 	a, ok := m.agentOf(id)
 	switch {
@@ -73,6 +73,8 @@ func (m *Manager) pausedError(id ident.AgentID) error {
 		return fmt.Errorf("%w: %w, and agent %s is paused until it is back in service (slop-bot uncordon)", ErrNoLiveAgent, ErrHostDraining, id)
 	case m.slots.unassigned(a.ticket):
 		return fmt.Errorf("%w: %w, so agent %s is stopped: assign ticket %s to them again to carry on", ErrNoLiveAgent, ErrNotAssigned, id, a.ticket)
+	case m.Leaving(a.ticket):
+		return fmt.Errorf("%w: %w, so agent %s is paused", ErrNoLiveAgent, ErrLeavingHost, id)
 	}
 	return nil
 }
@@ -101,10 +103,12 @@ func (s *slotScheduler) unassigned(ticket ident.TicketID) (away bool) {
 }
 
 // paused reports whether ticket's agent may be given no slot: its host
-// drains, or the ticket isn't the user's.
+// drains, or the ticket isn't the user's, or is leaving this host.
 func (s *slotScheduler) paused(ticket ident.TicketID) (paused bool) {
 	s.do(func(p *pool) { paused = p.paused(ticket) })
 	return paused
 }
 
-func (p *pool) paused(ticket ident.TicketID) bool { return p.hostDraining() || p.away[ticket] }
+func (p *pool) paused(ticket ident.TicketID) bool {
+	return p.hostDraining() || p.away[ticket] || p.departures[ticket] != nil
+}

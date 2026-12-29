@@ -39,6 +39,10 @@ func TestStatusGolden(t *testing.T) {
 				Reviews: []api.Review{{Repo: "app", Number: 7, State: "merged"}, {Repo: "lib", Number: 12, State: "open"}}},
 			{ID: "t4-dddddd", Ticket: "4", Title: "Fresh", TicketStatus: "open", State: "starting", Since: now,
 				Harness: "pi", Pool: "urgent"},
+			{ID: "t5-eeeeee", Ticket: "5", Title: "Render", TicketStatus: "in_progress", State: "working", Since: now,
+				Harness: "pi", Pool: "normal", OutgrewHost: "needs gpu; this host provides host:den"},
+			{ID: "t6-ffffff", Ticket: "6", Title: "Bake", TicketStatus: "in_progress", State: "working", Since: now,
+				Harness: "pi", Pool: "normal", OutgrewHost: "needs gpu; this host provides host:den", LeavingHost: true},
 		},
 		Attention: &api.Attention{Count: 8, UnreadCount: 30, Items: []api.AttentionItem{
 			{Kind: "question", Count: 1, Agent: "t1-aaaaaa", Ticket: "1", Ask: 5, Text: "Which login provider?\nGoogle or email."},

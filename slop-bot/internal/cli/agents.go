@@ -530,11 +530,29 @@ func writeStatus(w io.Writer, st *api.Status, now time.Time, settings bool) erro
 			out.printf("  %s %s: %s\n", t.ID, t.Title, t.Why)
 		}
 	}
+	writeOutgrown(out, st.Agents)
 	if settings {
 		out.printf("\nsettings:\n")
 		writeSettings(out, st.Settings)
 	}
 	return out.err
+}
+
+// writeOutgrown lists the tickets worked here that have come to need what
+// this host lacks.
+func writeOutgrown(out *errWriter, agents []api.AgentStatus) {
+	said := false
+	for i := range agents {
+		a := &agents[i]
+		if a.OutgrewHost == "" || a.LeavingHost {
+			continue
+		}
+		if !said {
+			out.printf("\nworked here, but need another host (agents carry on until you move them):\n")
+			said = true
+		}
+		out.printf("  %s %s: %s: %s\n", a.Ticket, a.Title, a.OutgrewHost, moveOffCommand(a.Ticket))
+	}
 }
 
 func (a *app) eventsCmd() *cobra.Command {

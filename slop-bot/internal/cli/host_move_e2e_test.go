@@ -123,6 +123,85 @@ func TestADrainedHostsTicketsGoToTheOtherHost(t *testing.T) {
 	assert.Equal(t, map[string]int{clean: 1, dirty: 1}, map[string]int{clean: den.spawned()[clean], dirty: den.spawned()[dirty]})
 }
 
+// One ticket goes to the other host from one that stays in service, which has
+// all it takes to start it again and doesn't.
+func TestOneTicketGoesToTheOtherHostFromAHostInService(t *testing.T) {
+	t.Parallel()
+	remote := filepath.Join(realTempDir(t), "remote")
+	gitRepo(t, remote)
+	srv := ticketservertest.New(t)
+	den := newRepoHost(t, srv, "den", remote)
+	goes := den.create("Add export", "--repo", "app").ID
+	s1, agent := den.works(goes)
+	stays := den.create("Add import", "--repo", "app").ID
+	s2, _ := den.works(stays)
+	den.commit(goes, "export.go", "package export\n")
+	den.write(goes, "notes", "half done\n")
+	den.agent(s1, "ask", "CSV or XLSX?")
+	den.do(s1, fake.CmdTurnEnd)
+
+	assert.NotZero(t, den.h.run(t, "ticket", "move", goes, "--off-host"), "it has work only den has")
+	assert.Contains(t, den.h.err.String(), "1 untracked file (--wip commits and pushes it)")
+	assert.DirExists(t, den.worktree(goes))
+	assert.Equal(t, agent, den.status().Agents[0].ID, "its agent carries on")
+
+	// The other host is there only once den has both tickets.
+	attic := newRepoHost(t, srv, "attic", remote)
+	out := den.h.ok(t, "ticket", "move", goes, "--off-host", "--wip")
+	assert.Contains(t, out, "ticket "+goes+" is off this host")
+	assert.NoDirExists(t, den.worktree(goes))
+	attic.await(api.EventSpawned, func(ev *api.Event) bool { return ev.Ticket == goes })
+	s, err := attic.ctl.Next(attic.ctx())
+	require.NoError(t, err)
+	kick, err := s.Expect(attic.ctx(), fake.RepUser)
+	require.NoError(t, err)
+	assert.Contains(t, kick.Text, "Agent "+agent+" worked it there")
+
+	den.fence()
+	assert.Equal(t, "attic", den.h.ticket(t, "ticket", "show", goes).WorkedOn)
+	assert.Equal(t, map[string]int{goes: 1, stays: 1}, map[string]int{goes: den.spawned()[goes], stays: den.spawned()[stays]})
+	assert.Zero(t, attic.spawned()[stays])
+	st := den.status()
+	assert.Nil(t, st.Host, "den was neither cordoned nor drained")
+	require.Len(t, st.Agents, 2, "the one that stays, and the fence's")
+	assert.Equal(t, stays, st.Agents[0].Ticket)
+	assert.Nil(t, st.Agents[0].ParkedAt)
+	den.do(s2, fake.CmdTurnEnd)
+}
+
+// A ticket that comes to need what its host lacks says so, and what to do.
+// Moved, it waits for a host that has it, and this one leaves it alone even
+// when it needs nothing any more.
+func TestATicketThatOutgrowsItsHostSaysHowToMoveIt(t *testing.T) {
+	t.Parallel()
+	remote := filepath.Join(realTempDir(t), "remote")
+	gitRepo(t, remote)
+	den := newRepoHost(t, ticketservertest.New(t), "den", remote)
+	id := den.create("Render", "--repo", "app").ID
+	s, _ := den.works(id)
+	den.agent(s, "ask", "Which columns?")
+	den.do(s, fake.CmdTurnEnd)
+	assert.NotContains(t, den.h.ok(t, "status"), "need another host")
+
+	const lacks = "needs gpu; this host provides host:den"
+	move := "`slop-bot ticket move " + id + " --off-host`"
+	set := den.h.ok(t, "ticket", "set", id, "--need", "gpu")
+	assert.Contains(t, set, "- **needs another host:** "+lacks)
+	assert.Contains(t, set, move)
+	assert.NotContains(t, set, "won't start here")
+	assert.Contains(t, den.h.ok(t, "status"), "need another host (agents carry on until you move them):\n  "+id+" Render: "+lacks+": "+move)
+	assert.Contains(t, den.h.ok(t, "ticket", "list"), "needs-move")
+
+	den.h.ok(t, "ticket", "move", id, "--off-host")
+	assert.Contains(t, den.h.ok(t, "status"), "waiting for another host:\n  "+id+" Render: "+lacks)
+	den.h.ok(t, "ticket", "set", id, "--need", "")
+	den.fence()
+	assert.Equal(t, 1, den.spawned()[id])
+	assert.Contains(t, den.h.ok(t, "ticket", "show", id), "this host let it go for another to work; needing host:den brings it back")
+	den.h.ok(t, "ticket", "set", id, "--need", "host:den")
+	den.await(api.EventSpawned, func(ev *api.Event) bool { return ev.Ticket == id })
+}
+
 func TestMoveOffHostFlags(t *testing.T) {
 	t.Parallel()
 	e := newE2E(t)
@@ -130,6 +209,8 @@ func TestMoveOffHostFlags(t *testing.T) {
 		{"ticket", "move", "1", "--off-host", "--harness", "pi"},
 		{"ticket", "move", "1", "--off-host", "--model", "x"},
 		{"ticket", "move", "1", "--harness", "pi", "--wip"},
+		{"ticket", "move", "1", "--harness", "pi", "--timeout", "1m"},
+		{"ticket", "move", "1", "--off-host", "--timeout", "0s"},
 		{"drain", "--wip"},
 	} {
 		assert.Equal(t, exitUsage, e.h.run(t, args...), "%v", args)

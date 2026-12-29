@@ -439,6 +439,9 @@ func (m *Manager) Start(ctx context.Context) (err error) {
 	if err := m.loadHost(ctx); err != nil {
 		return err
 	}
+	if err := m.loadDepartures(ctx); err != nil {
+		return err
+	}
 	// Before any resume: a resuming agent takes its place in the queue.
 	if err := m.loadQueue(ctx); err != nil {
 		return err

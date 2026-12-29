@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lowaa/slop-factory/slop-bot/internal/api"
-	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/statusview"
 )
 
@@ -157,7 +156,7 @@ func (a *app) drainAndMove(cmd *cobra.Command, wip bool) error {
 	}
 	out := &drainMoves{Moved: []movedOff{}, Stayed: []stayedOff{}}
 	for _, id := range paused {
-		m, err := call(a, cmd, api.MoveOffHostRoute, &api.MoveOffHost{WIP: wip}, control.Params(id))
+		m, err := a.letGo(cmd, id, &api.MoveOffHost{WIP: wip})
 		if err != nil {
 			if cmd.Context().Err() != nil {
 				return err

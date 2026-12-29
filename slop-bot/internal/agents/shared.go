@@ -50,6 +50,9 @@ func (m *Manager) syncClaim(ctx context.Context, a *state.Agent, t *tickets.Tick
 	if t.ClaimedBy == m.opts.Machine {
 		return t, nil
 	}
+	if d, ok := m.slots.departure(t.ID); ok && !d.LeftAt.IsZero() {
+		return nil, nil // let go of, not lost: its move is being finished
+	}
 	claimed, err := m.opts.Tickets.Claim(ctx, ident.UserPrincipal(), t.ID,
 		&tickets.Machine{ID: m.opts.Machine, Provides: m.cfg().Host.Labels()})
 	switch {

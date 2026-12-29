@@ -344,7 +344,7 @@ func (ar *agentRoutes) streamEvents(r *control.Request, _ *api.None, out *contro
 var activityTypes = eventTypes(
 	api.EventSpawned, api.EventResumed, api.EventState, api.EventNudged, api.EventAsked,
 	api.EventFinished, api.EventReleased, api.EventSpawnFailed, api.EventMisconfigure, api.EventHeld,
-	api.EventUnassigned, api.EventReassigned, api.EventMoved, api.EventMovedOffHost, api.EventParked,
+	api.EventUnassigned, api.EventReassigned, api.EventMoved, api.EventMovedOffHost, api.EventStaysOnHost, api.EventParked,
 	api.EventParkRefused, api.EventMergeAuthorised,
 	api.EventMergeRefused, api.EventAttached, api.EventHandedBack, api.EventTicketCreated, api.EventTicketUpdated,
 	api.EventTicketAssigned, api.EventTicketCommented, api.EventTicketBlockersChanged, api.EventTicketUnblocked,
@@ -408,12 +408,14 @@ type statusReader struct {
 		Limits() []agents.HarnessLimit
 		PoolUsage() []agents.PoolUsage
 		OutlivesRestart(harness string) bool
+		Leaving(ticket ident.TicketID) bool
 		hostReader
 	}
 	tickets interface {
 		List(ctx context.Context, q *tickets.Query) ([]*tickets.Ticket, error)
 		Outstanding(ctx context.Context) (int, error)
 		Unstartable(ctx context.Context) ([]ticketsvc.Unstartable, error)
+		OutgrewHost(t *tickets.Ticket) string
 	}
 	// activity is what each agent last did; nil leaves it out.
 	activity interface {
@@ -481,7 +483,10 @@ func (s *statusReader) read(ctx context.Context, by ident.Principal) (*api.Statu
 		}
 		st := apiAgentStatus(a, byID[a.Ticket], act, reviews[a.Ticket])
 		s.markNotAssigned(&st, byID[a.Ticket])
-		st.Drain = draining[a.ID]
+		st.Drain, st.LeavingHost = draining[a.ID], s.live.Leaving(a.Ticket)
+		if t := byID[a.Ticket]; t != nil {
+			st.OutgrewHost = s.tickets.OutgrewHost(t)
+		}
 		st.OutlivesRestart = s.live.OutlivesRestart(a.Harness)
 		out.Agents = append(out.Agents, st)
 	}

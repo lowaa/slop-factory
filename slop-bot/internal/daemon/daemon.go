@@ -618,7 +618,7 @@ func (d *Daemon) routes() {
 	svc := ticketsvc.New(&ticketsvc.Options{
 		Tickets: d.tickets, Config: d.live, User: d.user, Machine: d.machine, Loaded: d.loaded,
 		Live: liveAgents{d.state.Agents}, Autonomy: auto, Teller: d.agents,
-		Workflow: d.agents.Flow(),
+		Workflow: d.agents.Flow(), LetGo: d.agents.LetGo,
 	})
 	var githubProjects map[string]string
 	if o.Config.Ticketing.System == "github" {

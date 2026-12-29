@@ -33,9 +33,14 @@ TICKET  AGENT      TITLE               STATUS       STATE                       
 1       t1-aaaaaa  Fix login           preparing    waiting_user (parked) 2h0m, nudged 1  2h0m      codex        -          normal  3         app#7,lib#12  -
 2       t2-bbbbbb  Add the CSV export  in_progress  working 42m                           40m Bash  claude-code  opus/high  normal  -         #34           writing the exporter
 4       t4-dddddd  Fresh               open         starting 0s                           -         pi           -          urgent  -         -             -
+5       t5-eeeeee  Render              in_progress  working 0s                            -         pi           -          normal  -         -             -
+6       t6-ffffff  Bake                in_progress  working (leaving this host) 0s        -         pi           -          normal  -         -             -
 
 waiting for another host:
   9 Render the scan: needs gpu; this host provides host:den
+
+worked here, but need another host (agents carry on until you move them):
+  5 Render: needs gpu; this host provides host:den: `slop-bot ticket move 5 --off-host`
 
 settings:
   concurrency.max_live  12  derived  3 × max_active

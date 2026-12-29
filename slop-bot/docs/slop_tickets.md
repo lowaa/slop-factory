@@ -97,6 +97,13 @@ To try it, file a ticket for the new host from the first one:
 Tickets the new host had of its own stay in its `tickets.db`, out of use. They
 can't be merged into the server's.
 
+## Move one ticket to another host
+
+`slop-bot ticket move <id> --off-host`, on the host that works it, lets another
+host that has what the ticket needs take it. Set that first if need be:
+`slop-bot ticket set <id> --need gpu`. See [moving a ticket to another
+host](concepts.md#moving-a-ticket-to-another-host).
+
 ## When you switch a host off
 
 `slop-bot drain --move` on it pauses its agents, then lets their tickets go to

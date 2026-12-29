@@ -37,8 +37,8 @@ func Rows(st *api.Status, now time.Time) [][]string {
 // get there: an idle agent nudged twice is close to stalled.
 func stateCell(a *api.AgentStatus, limits []api.HarnessLimit, now time.Time) string {
 	// Neither its plan's reset nor a slot starts an agent on a drained host,
-	// or one stopped as its ticket isn't the user's.
-	held := a.Drain != "" || a.NotAssigned
+	// or one stopped as its ticket isn't the user's or is leaving.
+	held := a.Drain != "" || a.NotAssigned || a.LeavingHost
 	if a.State == "limit_wait" && !held {
 		var until time.Time
 		for _, l := range limits {

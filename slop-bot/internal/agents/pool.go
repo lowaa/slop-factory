@@ -84,6 +84,9 @@ type pool struct {
 	// away are the tickets no longer assigned to slop-bot's user, whose
 	// agents are stopped as a drain stops them (unassigned.go).
 	away map[ident.TicketID]bool
+	// departures are the tickets leaving this host for another, whose agents
+	// are stopped as a drain stops them, and those that have (departure.go).
+	departures map[ident.TicketID]*departure
 	// writer records the queue's changes in state.db; pending are those
 	// the request being run has made, which it waits for (do).
 	writer  *queueWriter
@@ -128,6 +131,7 @@ func newSlotScheduler(m *Manager) *slotScheduler {
 		streams:      map[ident.AgentID]int{},
 		guardTold:    map[string]time.Time{},
 		away:         map[ident.TicketID]bool{},
+		departures:   map[ident.TicketID]*departure{},
 		parker:       pk,
 	}
 	s.pool = p
@@ -471,8 +475,8 @@ func (s *slotScheduler) takeSlot(a *agent) (took, carried bool) {
 			}
 			return
 		}
-		// Nor does a host being drained, or a ticket that isn't the user's:
-		// the turn waits for the uncordon, or for it to be theirs again.
+		// Nor does a host being drained, or a ticket that isn't the user's or
+		// is leaving: the turn waits until none of that is so.
 		if p.paused(a.ticket) {
 			p.enqueue(w)
 			return

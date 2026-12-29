@@ -72,6 +72,9 @@ type Ticket struct {
 	// UnmetNeeds is set when this host lacks some and no machine works the
 	// ticket: why it won't start here.
 	UnmetNeeds string `json:"unmet_needs,omitempty"`
+	// OutgrewHost is set when this host works the ticket and lacks something
+	// it has come to need: what. Its agent carries on here.
+	OutgrewHost string `json:"outgrew_host,omitempty"`
 	// WorkedOn is the other host that works the ticket, where hosts share
 	// them: its agent is there.
 	WorkedOn  string    `json:"worked_on,omitempty"`
@@ -240,11 +243,14 @@ type MoveOffHost struct {
 	// WIP commits and pushes uncommitted work, which otherwise keeps the
 	// ticket here.
 	WIP bool `json:"wip,omitempty"`
+	// TimeoutMS cuts its agent's turn short after that long; 0 waits for it.
+	TimeoutMS int64 `json:"timeout_ms,omitempty"`
 }
 
-// MovedOffHost answers MoveTicketOffHost: the ticket is any host's to claim.
+// MovedOffHost answers MoveTicketOffHost: the ticket is any host's to claim,
+// or, with Waits set, will be once its agent is paused.
 type MovedOffHost struct {
-	// Agent is the one that worked it here, ended.
+	// Agent is the one that worked it here, ended unless Waits is set.
 	Agent  string         `json:"agent"`
 	Pushed []PushedBranch `json:"pushed,omitempty"`
 	// Needs is what a host must provide to take it.
@@ -252,6 +258,11 @@ type MovedOffHost struct {
 	// Artifacts is how many of the ticket's artifacts stay in this host's
 	// store.
 	Artifacts int `json:"artifacts,omitempty"`
+	// Waits is what the move waits for its agent to end. How it went is then
+	// an EventMovedOffHost or EventStaysOnHost of the ticket, after event
+	// EventsAfter.
+	Waits       *HostAgent `json:"waits,omitempty"`
+	EventsAfter int64      `json:"events_after,omitempty"`
 }
 
 // PushedBranch is a branch pushed for another host to carry on from.

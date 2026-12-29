@@ -156,7 +156,7 @@ func (v *views) ticket(t *tickets.Ticket) *api.Ticket {
 	if err := v.svc.SpecError(t); err != nil {
 		out.SpecError = err.Error()
 	}
-	out.UnmetNeeds, out.WorkedOn = v.svc.UnmetNeeds(t), v.svc.WorkedOn(t)
+	out.UnmetNeeds, out.OutgrewHost, out.WorkedOn = v.svc.UnmetNeeds(t), v.svc.OutgrewHost(t), v.svc.WorkedOn(t)
 	out.Share = v.share(&t.Share)
 	return &out
 }
