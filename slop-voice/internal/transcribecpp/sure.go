@@ -23,15 +23,15 @@ var alone = map[string][]point{"tdt-0.6b-ultra": {{0, 0}, {0.25, 0.6}, {0.5, 0.9
 
 type point struct{ says, worth float64 }
 
-// scaled is what says is worth, on the lines between points, which go from 0 to 1.
+// scaled is what says is worth, on the lines between points. Those go from 0 to 1, as
+// says does.
 func scaled(points []point, says float64) float64 {
-	for i, to := range points {
-		if i > 0 && says <= to.says {
-			from := points[i-1]
-			return from.worth + (to.worth-from.worth)*(says-from.says)/(to.says-from.says)
-		}
+	i := 1
+	for says > points[i].says {
+		i++
 	}
-	return says
+	from, to := points[i-1], points[i]
+	return from.worth + (to.worth-from.worth)*(says-from.says)/(to.says-from.says)
 }
 
 // sureness is how to read what a model says of how sure it is.

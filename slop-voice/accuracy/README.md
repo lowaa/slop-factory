@@ -242,20 +242,24 @@ adapter, and turbo was given them again beside it. **It passes all but two,** so
 | "stop" with others talking | 81 | 98 |
 | "up", "down", "left" and "off" sent, of 400 | 2 | 2 |
 | short commands of two words or more sent, of 204 | 203 | 203 |
-| "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 84 to 97 | 93 to 99 |
-| the same, at -35 dB | 69 | 92 |
+| "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 86 to 97 | 93 to 99 |
+| the same, at -35 dB | 76 | 92 |
 | echoes taken for an order there, nine sets | **0** | 11 |
-| an early "stop", in a reply that says it later on, target 88 of 100 | **72 to 83, missed** | 96 to 99 |
-| in one that starts with it, 1 to 2.5 s in, target 25 of 100 | **14**, 27, 65, 62 | 49, 41, 87, 96 |
+| an early "stop", 1 to 2.5 s into a reply that says it later on, target 88 of 100 | 89, 88, **82, missed**, 91 | 96 to 99 |
+| in one that starts with it, 1 to 2.5 s in, target 25 of 100 | 44, 66, 72, 78 | 49, 41, 87, 96 |
 | echoes taken for an order there, 80 replies | 0 | 0 |
-| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | **70, 67, missed** | 95, 98 |
+| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | **79, 74, missed** | 95, 98 |
 | echoes that ended a reply there, of 576 | 0 | 20 |
 
-Both misses seem to have one cause. Parakeet writes a lone "stop" down correctly, but is
-less sure of it than [the limits](#how-sure-parakeet-is) for a reply that says "stop" too
-ask. They were set for Whisper. There is room to lower them for Parakeet: it took no echo
-for an order in any test, and of 1840 single words and scraps it wrote 180 down as "stop",
-"cancel" or "quiet", all of which had been said.
+The rows about "stop" over a reply are of 29 December 2026, with the scale for
+[a word said alone](#a-word-said-alone). Without it 72 to 83 of 100 ended the reply that
+says it later on, 14 the one that starts with it at 1 s, and 70 and 67 a reply's own "stop".
+
+What still misses isn't sureness but the word: Parakeet knows many languages, and
+writes "стоп", "sta" or nothing for a clipped "stop", though it is told that the language is
+English. The less there is before the word, the better it does. Of 200 other people's
+"stop", given to it with 1 s of silence before, it wrote 151 down as an order, and with
+0.3 s 173. Over a reply it gets about 1.3 s.
 
 The hint for short orders goes to it as names to expect do, which only makes it
 favour a word that it has begun to hear. With it 0 to 2 more of 100 people's "stop" were
@@ -291,9 +295,10 @@ So in a sentence the limits mean the same for both. Parakeet's tells right from 
 better: of a right word and a wrong one, the right one is the surer 92 times in 100 in
 quiet and 93 in noise, and with turbo 84 and 83.
 
-**A word said alone is another matter.** Parakeet is less sure of one than it need be.
-Of 100 people's "stop", with the hint for short orders, so many were written down as
-"stop" and at least so sure:
+### A word said alone
+
+Parakeet is less sure of one than it need be. Of 100 people's "stop", with the hint for
+short orders, so many were written down as "stop" and at least so sure:
 
 |  | any | 0.25 | 0.6 | 0.9 |
 | --- | --- | --- | --- | --- |
@@ -303,7 +308,39 @@ Of 100 people's "stop", with the hint for short orders, so many were written dow
 | turbo, others talking | 98 | 98 | 91 | 15 |
 
 An order over a reply that echoes, or that says the word too, has to be 0.6 sure, and one
-that is said again 0.9 (`sureOrder` and `surelySaid`).
+that is said again 0.9 (`sureOrder` and `surelySaid`). Whisper needs that: it takes scraps of
+other words for "stop". Parakeet doesn't. `TestSurenessOfAnOrder`, on 29 December 2026, had
+people, replies and voices that no other test has:
+
+| written down as an order, and at least so sure | any | 0.25 | 0.5 | 0.6 | 0.9 |
+| --- | --- | --- | --- | --- | --- |
+| echoes of other words, of 2867 sounds: Parakeet | **0** | 0 | 0 | 0 | 0 |
+| the same: turbo | 111 | 62 | 38 | 34 | 14 |
+| echoes of the reply's own order: Parakeet | 50 | 37 | 14 | 11 | 1 |
+| the same: turbo | 377 | 276 | 193 | 154 | 57 |
+| "up", "off", "go", "down" and "left", of 1500: Parakeet | 0 | 0 | 0 | 0 | 0 |
+| the same: turbo | 58 | 39 | 24 | 16 | 5 |
+| "stop" at -16 dB, too short to end the reply by itself, of 300 people: Parakeet | 189 | 180 | 160 | 142 | 11 |
+| the same: turbo | 252 | 252 | 241 | 234 | 112 |
+
+So Parakeet has a scale for a word said alone (`alone` in `internal/transcribecpp/sure.go`):
+0.25 counts as 0.6, and 0.5 as 0.9, with straight lines between. It is only for orders over a
+reply. What is asked about, and what is held back as brief, go by what it said. The 0.25
+that is enough while a reply comes back clean is then 0.1 by its own account.
+
+How that was chosen, on 100 of those people, with other replies than the tests have. How many
+ended the reply at the first try, and how many more at the second:
+
+|  | no scale | 0.4 and 0.75 | 0.25 and 0.5 |
+| --- | --- | --- | --- |
+| a reply that says it later on, at 1 s | 60 + 1 | 72 + 0 | 75 + 0 |
+| at 2 s | 65 + 2 | 73 + 2 | 73 + 2 |
+| at 2.5 s | 55 + 2 | 68 + 1 | 73 + 0 |
+| one that starts with it, at 1 s | 13 + 0 | 13 + 4 | 13 + 20 |
+| at 1.5 s | 18 + 2 | 18 + 20 | 18 + 33 |
+| echoes that ended a reply, of 272 | 0 | 0 | 0 |
+
+Parakeet writes these people's "stop" down less often than that of the tests' own.
 
 ### Words with an unsounded r
 

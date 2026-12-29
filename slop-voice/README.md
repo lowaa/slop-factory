@@ -186,9 +186,9 @@ The full one also takes a reply's echo for "stop" more often.
 
 `parakeet-ultra` gets fewer words wrong than `whisper-large-v3-turbo`, 4.6% and 7.1% of
 335 sentences, in about a quarter of the time, and takes less of a reply's own echo for
-"stop". But it is less sure of a short "stop" that you say. While a reply that says "stop"
-itself is read aloud, yours counts less often: say more than the one word, or press the
-button. That is why Whisper stays the default. Parakeet needs its own engine:
+"stop". But it doesn't always hear a short "stop" that you say, and may write it in another
+language. While a reply that says "stop" itself is read aloud, yours counts less often than with Whisper: say more than the one
+word, or press the button. That is why Whisper stays the default. Parakeet needs its own engine:
 
 ```sh
 slop-voice/engines/transcribe.sh        # needs Docker
