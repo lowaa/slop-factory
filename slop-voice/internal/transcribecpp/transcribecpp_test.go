@@ -157,6 +157,9 @@ func (f *fake) transcribe() {
 		select {}
 	case "silent":
 		done.text("").number(0).number(0).send()
+	case "alone.":
+		// 0.9230769 is what the engine makes of two equally likely tokens of 8193.
+		done.text(" Stop.").number(1).text("Stop.").number(2).token(0, 0.9230769, " Stop").token(0, 0.1, ".").send()
 	case "nowords.":
 		done.text(" Merge it.").number(0).number(0).send()
 	case "nan!":
@@ -297,6 +300,35 @@ func TestHowSureItIs(t *testing.T) {
 			for i, want := range tc.words {
 				assert.InDelta(t, want, said.Words[i].Confidence, 0.001)
 			}
+		})
+	}
+}
+
+// Only a word that is all there is has a scale of its own, and Words stay as they are:
+// what to ask about goes by those.
+func TestHowSureItIsOfAWordAlone(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		model, pcm  string
+		word, alone float64
+	}{
+		"Parakeet":                 {"on the cpu", "alone.", 0.5, 0.9},
+		"Parakeet, of several":     {"on the cpu", "sounds", 1, 0},
+		"a Parakeet it hasn't met": {"another parakeet", "alone.", -1, 0},
+		"another maker's model":    {"another maker's", "alone.", 0.923, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, err := newRig(t).load(t, tc.model, "")
+			require.NoError(t, err)
+			said, err := w.Transcribe(t.Context(), recording(t, tc.pcm))
+			require.NoError(t, err)
+			assert.InDelta(t, tc.alone, said.Alone, 0.001)
+			if tc.word < 0 {
+				assert.Nil(t, said.Words)
+				return
+			}
+			assert.InDelta(t, tc.word, said.Words[0].Confidence, 0.001)
 		})
 	}
 }

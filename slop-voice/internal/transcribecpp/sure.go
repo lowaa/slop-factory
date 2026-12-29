@@ -16,15 +16,40 @@ const parakeet = "parakeet"
 // The engine doesn't tell.
 var choices = map[string]float64{"tdt-0.6b-ultra": 8193}
 
-// sureness is how a model's p becomes a confidence from 0 to 1, or nil if it can't.
-func sureness(arch, variant string) func(p float64) float64 {
+// alone is a scale for how sure a variant is of a word said alone: what it says, and what
+// that is worth beside the limits in package doubt. accuracy/README.md says how each was
+// chosen.
+var alone = map[string][]point{"tdt-0.6b-ultra": {{0, 0}, {0.25, 0.6}, {0.5, 0.9}, {1, 1}}}
+
+type point struct{ says, worth float64 }
+
+// scaled is what says is worth, on the lines between points. Those go from 0 to 1, as
+// says does.
+func scaled(points []point, says float64) float64 {
+	i := 1
+	for says > points[i].says {
+		i++
+	}
+	from, to := points[i-1], points[i]
+	return from.worth + (to.worth-from.worth)*(says-from.says)/(to.says-from.says)
+}
+
+// sureness is how to read what a model says of how sure it is.
+type sureness struct {
+	// of is how its p becomes a confidence from 0 to 1, or nil if it can't.
+	of func(p float64) float64
+	// alone is for the confidence of a word that is all there is, if that needs a scale.
+	alone []point
+}
+
+func surenessOf(arch, variant string) *sureness {
 	if arch != parakeet {
-		return func(p float64) float64 { return p }
+		return &sureness{of: func(p float64) float64 { return p }}
 	}
 	if n := choices[variant]; n > 0 {
-		return spread(n)
+		return &sureness{of: spread(n), alone: alone[variant]}
 	}
-	return nil
+	return &sureness{}
 }
 
 // spread is for a p of 1 - H/log(n), H being the entropy of what the model made of all n
@@ -38,9 +63,9 @@ func spread(n float64) func(p float64) float64 {
 
 // transcription is a with how sure each word is, or without words, which says that nobody
 // knows.
-func (a *answer) transcription(sure func(p float64) float64) *provider.Transcription {
+func (a *answer) transcription(sure *sureness) *provider.Transcription {
 	said := &provider.Transcription{Text: content.NewText(strings.TrimSpace(a.text))}
-	confidence := a.confidence(sure)
+	confidence := a.confidence(sure.of)
 	if confidence == nil {
 		return said
 	}
@@ -49,6 +74,9 @@ func (a *answer) transcription(sure func(p float64) float64) *provider.Transcrip
 		if plain := strings.TrimSpace(w); plain != "" {
 			said.Words = append(said.Words, provider.Word{Text: content.NewText(plain), Confidence: confidence[i]})
 		}
+	}
+	if len(said.Words) == 1 && sure.alone != nil {
+		said.Alone = scaled(sure.alone, said.Words[0].Confidence)
 	}
 	return said
 }
