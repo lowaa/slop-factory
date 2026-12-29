@@ -12,7 +12,8 @@ Common Voice 17 (Mozilla, CC0): everyone in the English test set whose accent
 is given as Australian, and 300 clips from all over the training set. Smart
 Turn's test data (Daily, CC BY 4.0): English turns, labelled as finished or not.
 Speech Commands 0.02 (Google, CC BY 4.0): its test set, of people saying one word.
-Nothing of either is kept in this repo.
+Multilingual Spoken Words (MLCommons, CC BY 4.0): "send" and what sounds like it, cut
+out of Common Voice's sentences. Nothing of any is kept in this repo.
 
 The clips that clips.json has an id for were sorted by their transcripts into
 one sentence, several, and several that ask something. --pin leaves those alone.
@@ -50,6 +51,16 @@ OTHERS = ("stop", "up", "off", "go", "down", "left")
 OTHER_PEOPLE_EACH = 300
 # Of each word there are about 400, by some 150 people: one of each person's.
 PEOPLE_EACH = 150
+# Its archives have the words in order, so few hold all that sound like "send".
+SPOKEN = "https://huggingface.co/datasets/MLCommons/ml_spoken_words/resolve/0bc9df68e92fd6bb54176bf7eb29e2b9e97cb218/data/opus/en/{}/audio/{}.tar.gz"
+# What limits are chosen by, and what then judges them: directory, split, archive, words.
+ALONE = [
+    ("choosing", "train", 61, "second see self sell send sense sent"),
+    ("choosing", "train", 60, "said same sand say"),
+    ("judging", "test", 8, "sell send sense sent set spend stand ten"),
+    ("judging", "dev", 8, "send sense sent set spend stand ten"),
+]
+SENDS_EACH, SOUNDALIKES_EACH = 150, 40
 PEOPLE = "\"language\"='eng' AND \"synthetic\"=false AND \"endpoint_bool\"="
 MADE = "\"language\"='eng' AND \"synthetic\"=true AND "
 # The training set has a speaker's clips side by side: a few from each of many places.
@@ -146,6 +157,25 @@ def fetch_others(to: Path) -> None:
             soundfile.write(to / "others" / word / f"{n}.wav", samples, rate, subtype="PCM_16")
 
 
+def fetch_alone(to: Path) -> None:
+    """Writes to/alone/SET/WORD/SPLIT-N.wav, of the first recordings of each word."""
+    for name, split, archive, words in ALONE:
+        wanted = dict.fromkeys(words.split(), 0)
+        request = urllib.request.Request(SPOKEN.format(split, archive), headers={"User-Agent": "dataset-fetch"})
+        with urllib.request.urlopen(request, timeout=60) as raw, tarfile.open(fileobj=raw, mode="r|gz") as clips:
+            for member in clips:
+                word = Path(member.name).name.partition("_common_voice_")[0]
+                if word > max(wanted):
+                    break
+                if not member.isfile() or word not in wanted or wanted[word] == (SENDS_EACH if word == "send" else SOUNDALIKES_EACH):
+                    continue
+                samples, rate = soundfile.read(io.BytesIO(clips.extractfile(member).read()), dtype="float32", always_2d=True)
+                (to / "alone" / name / word).mkdir(parents=True, exist_ok=True)
+                file = to / "alone" / name / word / f"{split}-{wanted[word]:03}.wav"
+                soundfile.write(file, soxr.resample(samples.mean(axis=1), rate, RATE), RATE, subtype="PCM_16")
+                wanted[word] += 1
+
+
 def main() -> None:
     args = sys.argv[1:]
     pin = "--pin" in args
@@ -168,6 +198,7 @@ def main() -> None:
     elif clips != json.loads(PINS.read_text()):
         sys.exit("fetch.py: the recordings aren't the ones in clips.json, so the scores wouldn't compare")
     fetch_words(to)
+    fetch_alone(to)
     print(f"{len(clips)} recordings in {to}, and {PEOPLE_EACH} people saying each word")
 
 

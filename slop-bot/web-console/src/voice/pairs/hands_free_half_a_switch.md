@@ -60,6 +60,13 @@
 
 - 1 s later, sends to 7 (start): “Switch to Send.”
 
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
+
+- 1 s later, says: “You said: Switch to Send. Is that right?”
+- 1 s later, question: doubts “Switch to Send.”
+- 1 s later, speaking: yes
+
 ## says “Help”, too short to be sure of
 
 - 1 s later, sends to 7 (start): “Switch to Help.”

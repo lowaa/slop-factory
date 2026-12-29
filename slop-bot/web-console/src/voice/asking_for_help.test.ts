@@ -131,7 +131,8 @@ describe("with words in doubt", () => {
 
   it("takes a brief “send” only if it was heard clearly and was more than a click", async () => {
     await b.utters("Send.", [...doubt("brief", "Send."), ...doubt("unclear", "Send")], undefined, 480);
-    expect(last()).toMatch(/^That was too short to be sure of\./);
+    expect(last()).toMatch(/^That wasn’t clear enough to be sure of\./);
+    expect(b.state.notice).toMatch(/^That wasn’t clear enough/);
     await heardAll();
     await b.utters("Send.", doubt("brief", "Send."), undefined, 200);
     expect(last()).toMatch(/^That was too short to be sure of\./);
@@ -139,6 +140,35 @@ describe("with words in doubt", () => {
     await heardAll();
     await b.utters("Send.", doubt("brief", "Send."), undefined, 480);
     expect(sent()).toEqual(["Merge ticket 234."]);
+  });
+
+  const unsure = [...doubt("brief", "Send."), ...doubt("unclear", "Send")];
+
+  it("takes an unclear “send” that is sure enough for the answer it waits for", async () => {
+    await b.utters("Send.", unsure, undefined, { speechMs: 480, sureToAnswer: true });
+    expect(sent()).toEqual(["Merge ticket 234."]);
+  });
+
+  it.each([
+    ["any other yes", "Yes.", doubt("unclear", "Yes"), { level: -20, speechMs: 480 }],
+    ["more than the button’s word", "Send it.", doubt("unclear", "Send it"), { level: -20, speechMs: 480 }],
+    ["another question’s button", "Go.", doubt("unclear", "Go"), { level: -20, speechMs: 480 }],
+    ["a click", "Send.", unsure, { level: -20, speechMs: 200 }],
+    ["a voice from far away", "Send.", unsure, { level: -60, speechMs: 480 }],
+    ["what nobody said", "Send.", [...doubt("made_up", "Send."), ...doubt("unclear", "Send")], { level: -20, speechMs: 480 }],
+  ] as const)("asks more of %s", async (_, words, doubts, { level, speechMs }) => {
+    await b.utters("Fix it.", [], -20);
+    await heardAll();
+    await b.utters(words, [...doubts], level, { speechMs, sureToAnswer: true });
+    expect(sent()).not.toContain("Merge ticket 234.");
+    expect(b.state.question).toBeDefined();
+  });
+
+  it("takes no unclear “send” that was begun while the question was read, or is its echo", async () => {
+    await b.utters("Help.");
+    await b.utters("Send.", unsure, undefined, { speechMs: 480, sureToAnswer: true });
+    expect(sent()).toEqual([]);
+    expect(b.state.question).toBeDefined();
   });
 
   it.each([["from far away", [], -60], ["that nobody said", doubt("made_up", "Send."), -20]] as const)("isn't answered by a “send” %s", async (_, doubts, level) => {

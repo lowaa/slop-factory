@@ -12,7 +12,7 @@ import { owing } from "./command_region";
 import type { Context, DeskCondition, DeskMoves, DeskRegion, Did, Effect, Event, Of } from "./desk_chart";
 import { dismissalIn } from "./held_region";
 import { isHandsFree } from "./listening";
-import { isAsked, isOwnButton, settled, type AnswerDoubt } from "./question_region";
+import { isAsked, isOwnButton, isOwnYes, settled, type AnswerDoubt } from "./question_region";
 import type { Said } from "./microphone_region";
 import { onScreen } from "./speech_region";
 import { ignored, type Move } from "./statechart";
@@ -148,16 +148,22 @@ const strayAnswer = (event: Of<"WRITTEN">) => event.stray ?? (wasHandsFree(event
 // Most names are short, and to go to a chat that is on offer harms nothing. Slop Voice
 // lets "yes" and the like through, but doesn't know which words this question has on
 // its buttons.
-const isBriefAnswer = (context: Context, { words: { text, enough, doubts } }: Of<"WRITTEN">) =>
-  picks(context.command, text) || (!!enough && isOwnButton(context, text, doubts.some(({ reason }) => reason === "unclear")));
+const isBriefAnswer = (context: Context, { words: { text, enough } }: Of<"WRITTEN">) =>
+  picks(context.command, text) || (!!enough && isOwnButton(context, text));
+
+// stillDoubted is what is in doubt of an answer. An unclear yes is none, as what it
+// does can't be taken back. But the very word that is on the button is expected, so it
+// takes less to be sure of it, unless it may be the page's own voice.
+const stillDoubted = (context: Context, { words: { text, doubts, sure }, echo }: Of<"WRITTEN">) =>
+  sure && !echo && isOwnYes(context, text) ? doubts.filter(({ reason }) => reason !== "unclear") : doubts;
 
 const doubt = (event: Of<"WRITTEN">, why: AnswerDoubt): Did => {
   const { said, words: { text } } = event;
   return { do: [{ do: "doubt_answer", id: said.answers!, text, why, noise: isNoise(text), held: !wasHandsFree(event) }] };
 };
-const give = (event: Of<"WRITTEN">): Did => {
-  const { said, words: { text, doubts }, echo } = event;
-  return { do: [{ do: "give_answer", id: said.answers!, text, doubts, held: !wasHandsFree(event), echo: !!echo }] };
+const give = (context: Context, event: Of<"WRITTEN">): Did => {
+  const { said, words: { text }, echo } = event;
+  return { do: [{ do: "give_answer", id: said.answers!, text, doubts: stillDoubted(context, event), held: !wasHandsFree(event), echo: !!echo }] };
 };
 
 const answers: Moves<"WRITTEN"> = [
@@ -167,7 +173,7 @@ const answers: Moves<"WRITTEN"> = [
   // An open microphone takes a cough for speech now and then.
   { when: { name: "no answer in it", holds: (_, event) => !!event.said.answers && wasHandsFree(event) && !event.words.text } },
   // It harms nothing, and "help" alone is nearly always brief.
-  { when: { name: "a call for help", holds: (_, event) => !!event.said.answers && asksForHelp(event.words.text) && (strayAnswer(event) ?? "brief") === "brief" }, act: (_, event) => give(event) },
+  { when: { name: "a call for help", holds: (_, event) => !!event.said.answers && asksForHelp(event.words.text) && (strayAnswer(event) ?? "brief") === "brief" }, act: give },
   {
     when: {
       name: "an answer that may not be the user’s",
@@ -184,7 +190,7 @@ const answers: Moves<"WRITTEN"> = [
   },
   {
     when: { name: "an answer", holds: (_, { said }) => !!said.answers },
-    act: (_, event) => give(event),
+    act: give,
   },
 ];
 

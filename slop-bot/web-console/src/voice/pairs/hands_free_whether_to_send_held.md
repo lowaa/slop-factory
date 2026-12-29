@@ -41,6 +41,8 @@
 
 ## says “Send it”
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - says: “That may have been my own voice. You said: Then. Say “send” or “don’t send”. What would you like to do?”
 - notice: That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.

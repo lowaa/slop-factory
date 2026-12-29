@@ -67,6 +67,8 @@
 - transcribing: none
 
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - held: “Send.”
 - transcribing: none

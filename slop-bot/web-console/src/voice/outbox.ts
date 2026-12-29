@@ -22,6 +22,8 @@ export interface Utterance {
   scrap?: boolean;
   // There was as much speech in it as in a "yes" that is taken for one, hands-free.
   enough?: boolean;
+  // It is a word alone, sure enough for an answer that is expected, though unclear.
+  sure?: boolean;
   // It is several utterances, said one after the other.
   joined?: boolean;
 }

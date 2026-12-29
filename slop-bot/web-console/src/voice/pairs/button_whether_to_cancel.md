@@ -60,6 +60,8 @@
 - notice: That sounded like “Send it.”. Say “yes, cancel it” or “keep it going”.
 
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - stops what is said
 - ends what is heard

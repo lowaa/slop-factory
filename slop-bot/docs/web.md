@@ -1097,6 +1097,12 @@ where there are two sides to it.
   replies in a row. After that they are only shown, until it was quiet for half a minute.
   Something close to an answer, such as a "yes" that was too short, always gets one, and
   so does "help". A cough, or somebody talking further away, gets none.
+- **"Send" alone counts sooner with Parakeet.** That model is never as sure of a short word
+  as it should be, so Slop Voice asks less of it for the very word that the page waits
+  for. Even so it often writes down something else. If it does, say "send the message"
+  ([measured](../../slop-voice/accuracy/README.md#an-unsure-send)).
+  Said much more quietly than you usually talk, or begun while the question is read, it
+  doesn't count. If it wasn't clear enough, the page says so and asks again.
 - A conversation that is called "Help" or "Discard" is chosen by its place, such as "the
   first one", or with "Switch to the help chat". The page gives no chat such a name itself.
 

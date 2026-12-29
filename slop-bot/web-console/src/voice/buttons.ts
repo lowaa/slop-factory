@@ -77,5 +77,8 @@ export function pressed(buttons: Buttons, text: string): Pressed | undefined {
   });
 }
 
+// isLabel reports whether words are all that a button says, and nothing else.
+export const isLabel = (label: string | undefined, text: string) => !!label && text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim() === label.toLowerCase();
+
 // isButton reports whether words are any question's button.
 export const isButton = (text: string) => all.some(buttons => !!pressed(buttons, text));

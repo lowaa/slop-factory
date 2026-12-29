@@ -40,7 +40,7 @@ type Transcription struct {
 	// Words are the text's, in order. Nil if the engine doesn't tell how sure
 	// it is of them.
 	Words []Word
-	// Alone is how sure the engine is of its one word as an order said by itself, from 0
+	// Alone is how sure the engine is of its one word as an order or answer said by itself, from 0
 	// to 1, if it isn't as sure of a word like that as it should be. Else it is 0, and
 	// Words tells.
 	Alone float64

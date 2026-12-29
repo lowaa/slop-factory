@@ -212,6 +212,10 @@ message Transcript {
   // listened. A hands-free page can tell its user from others by the level.
   optional int32 speech_ms = 5;
   optional float level_db = 6;
+  // It is a word alone that was heard well enough to be the answer that a page is
+  // waiting for, even if it is unclear, by a scale of its model's own. It
+  // says nothing of a word that the page doesn't expect.
+  bool sure_to_answer = 7;
 }
 
 enum DoubtReason {

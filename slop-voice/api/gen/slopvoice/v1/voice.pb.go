@@ -1937,8 +1937,12 @@ type Transcript struct {
 	// How long there was speech in it, without the pauses, and how loud that was
 	// on average, in dB below the loudest there is. Unset if no speech detection
 	// listened. A hands-free page can tell its user from others by the level.
-	SpeechMs      *int32   `protobuf:"varint,5,opt,name=speech_ms,json=speechMs,proto3,oneof" json:"speech_ms,omitempty"`
-	LevelDb       *float32 `protobuf:"fixed32,6,opt,name=level_db,json=levelDb,proto3,oneof" json:"level_db,omitempty"`
+	SpeechMs *int32   `protobuf:"varint,5,opt,name=speech_ms,json=speechMs,proto3,oneof" json:"speech_ms,omitempty"`
+	LevelDb  *float32 `protobuf:"fixed32,6,opt,name=level_db,json=levelDb,proto3,oneof" json:"level_db,omitempty"`
+	// It is a word alone that was heard well enough to be the answer that a page is
+	// waiting for, even if it is unclear, by a scale of its model's own. It
+	// says nothing of a word that the page doesn't expect.
+	SureToAnswer  bool `protobuf:"varint,7,opt,name=sure_to_answer,json=sureToAnswer,proto3" json:"sure_to_answer,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2013,6 +2017,13 @@ func (x *Transcript) GetLevelDb() float32 {
 		return *x.LevelDb
 	}
 	return 0
+}
+
+func (x *Transcript) GetSureToAnswer() bool {
+	if x != nil {
+		return x.SureToAnswer
+	}
+	return false
 }
 
 // Doubt is a command that is hard to undo, or a ticket's number, that may not
@@ -3822,7 +3833,7 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x0eInputDiscarded\x12\x1c\n" +
 	"\tutterance\x18\x01 \x01(\x03R\tutterance\":\n" +
 	"\rInputProgress\x12)\n" +
-	"\x10received_samples\x18\x01 \x01(\x03R\x0freceivedSamples\"\xde\x01\n" +
+	"\x10received_samples\x18\x01 \x01(\x03R\x0freceivedSamples\"\x84\x02\n" +
 	"\n" +
 	"Transcript\x12\x1c\n" +
 	"\tutterance\x18\x01 \x01(\x03R\tutterance\x12\x12\n" +
@@ -3830,7 +3841,8 @@ const file_slopvoice_v1_voice_proto_rawDesc = "" +
 	"\x05final\x18\x03 \x01(\bR\x05final\x12+\n" +
 	"\x06doubts\x18\x04 \x03(\v2\x13.slopvoice.v1.DoubtR\x06doubts\x12 \n" +
 	"\tspeech_ms\x18\x05 \x01(\x05H\x00R\bspeechMs\x88\x01\x01\x12\x1e\n" +
-	"\blevel_db\x18\x06 \x01(\x02H\x01R\alevelDb\x88\x01\x01B\f\n" +
+	"\blevel_db\x18\x06 \x01(\x02H\x01R\alevelDb\x88\x01\x01\x12$\n" +
+	"\x0esure_to_answer\x18\a \x01(\bR\fsureToAnswerB\f\n" +
 	"\n" +
 	"_speech_msB\v\n" +
 	"\t_level_db\"P\n" +

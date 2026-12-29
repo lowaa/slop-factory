@@ -110,8 +110,9 @@ export type ServerMessage =
   | { kind: "ready"; heartbeatMs: number; renewAfterMs: number; maxUnconfirmedInputMs: number; takesTimings: boolean }
   | { kind: "input_progress"; receivedSamples: number }
   // speechMs is how long there was speech, without the pauses, and levelDb how
-  // loud that was, below the loudest there is, if known.
-  | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[]; speechMs?: number; levelDb?: number }
+  // loud that was, below the loudest there is, if known. sureToAnswer: it is a word
+  // alone that is sure enough for an answer that the page expects, though unclear.
+  | { kind: "transcript"; utterance: number; text: string; final: boolean; doubts: Doubt[]; speechMs?: number; levelDb?: number; sureToAnswer?: boolean }
   | { kind: "speech_started"; utterance: number }
   // lastSpeechSample counts from the stream's start.
   | { kind: "turn_ended"; utterance: number; lastSpeechSample: number | undefined }

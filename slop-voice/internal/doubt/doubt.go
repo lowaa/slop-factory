@@ -43,6 +43,12 @@ type Doubt struct {
 // merging the wrong thing.
 const sure = 0.8
 
+// sureAnswer is that of a word alone that the page is waiting for, on the scale of a
+// model that has one for such words. Whisper has none: 14 of 1015 words that sound like
+// "send" are taken for it as it is, and more of them with a lower limit
+// (TestAccuracyOfAnAnswer).
+const sureAnswer = 0.6
+
 var (
 	// The forms are listed, as a stem would take in "closely" and "merger".
 	commands = set(`merge merges merging merged delete deletes deleting deleted remove removes removing removed
@@ -117,6 +123,11 @@ func Find(said *provider.Transcription) []Doubt {
 	}
 	return found
 }
+
+// Answers reports whether said is a word alone that is sure enough to be the answer that
+// a page is waiting for, though Find says that it is unclear. Only the page knows whether
+// it waits for that word.
+func Answers(said *provider.Transcription) bool { return said.Alone >= sureAnswer }
 
 // agreement reports whether words only say yes, and weren't heard clearly. An
 // engine that never says how clearly would have every yes asked about.

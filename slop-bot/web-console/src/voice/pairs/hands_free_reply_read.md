@@ -63,6 +63,8 @@
 - sends to 7 (start): “Send it.”
 
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - held: “Send.”
 
