@@ -68,6 +68,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=<its name there> \
 | one word | 150 people each say "yes", "no", "stop" and "go", and four words that are no answer. "Stop" is also said with others talking | that 80% of the first four are sent, at most 5% of the others, and none of the first four as "yes", "no", "stop", "cancel" or "start". With others talking, that 70% are sent |
 | short commands | 12 of Kokoro's voices say thirteen commands, and "Thank you" | that all of two words or more are sent, none of them as "Stop", and "Thank you" isn't |
 | a voice further away | 14 people, each with someone 10 to 25 dB quieter, in turns with them and all through | nothing: `distance.ts` then counts whom the page holds back |
+| an answer | 28 of Kokoro's voices say "Send", at four speeds, and people say it and what sounds like it in the middle of a sentence | that 35% of the answers count, and at most 2% of all that isn't "send" does |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
 
 ## What it scored
@@ -325,7 +326,7 @@ people, replies and voices that no other test has:
 
 So Parakeet has a scale for a word said alone (`alone` in `internal/transcribecpp/sure.go`):
 0.25 counts as 0.6, and 0.5 as 0.9, with straight lines between. It is only for orders over a
-reply. What is asked about, and what is held back as brief, go by what it said. The 0.25
+reply, and for [an answer that the page waits for](#an-unsure-send). What is asked about, and what is held back as brief, go by what it said. The 0.25
 that is enough while a reply comes back clean is then 0.1 by its own account.
 
 How that was chosen, on 100 of those people, with other replies than the tests have. How many
@@ -535,10 +536,51 @@ below it, and `whisper-large-v3-turbo` wrote it down with the hint for short ord
 
 Only the page knows which words are on the buttons of what it asks, so it is the page that
 takes those with 250 ms of speech or more, though brief, and nothing changes for the same
-words with no question open. For what sends or agrees they also have to be clear. "Discard"
+words with no question open. For what sends or agrees they also have to be clear, but for
+[the button's own word](#an-unsure-send). "Discard"
 is nearly always unclear, so for a no they needn't be. The page takes "Disguard",
 "Discarde" and "Discard all the" for what they stand for. It asks again at "Discord", which
 people do say.
+
+### An unsure "send"
+
+A lone "send" that was under 0.8 sure was no answer. Parakeet never is that sure of one, so
+with it none ever counted. `TestAccuracyOfAnAnswer`, on 29 December 2026 on a Radeon RX 9070
+XT, had 14 of Kokoro's voices say "Send" in quiet and with somebody else 12 and 6 dB below,
+14 others to judge by, "send" cut out of people's sentences, and what isn't "send": "sent",
+"sense", "self", "spend", "ten" and so on, cut out in the same way, and scraps. Written down
+as "send", and at least so sure:
+
+| to choose by | any | 0.1 | 0.2 | 0.25 | 0.3 | 0.5 | 0.8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| answers, of 168: Parakeet | 68 | 68 | 67 | **64** | 62 | 50 | 0 |
+| cut out of a sentence, of 298 | 46 | 41 | 23 | 20 | 15 | 5 | 0 |
+| not "send", of 937 | 5 | 4 | 2 | **1** | 1 | 0 | 0 |
+| answers, of 145: turbo | 84 | 84 | 84 | | 84 | 81 | **63** |
+| cut out of a sentence, of 298 | 146 | 146 | 142 | | 129 | 100 | 56 |
+| not "send", of 855 | 49 | 48 | 45 | | 41 | 31 | **12** |
+
+| to judge by | any | 0.1 | 0.2 | 0.25 | 0.3 | 0.5 | 0.8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| answers, of 168: Parakeet | 73 | 73 | 69 | **69** | 68 | 62 | 0 |
+| cut out of a sentence, of 286 | 38 | 26 | 14 | 12 | 12 | 3 | 0 |
+| not "send", of 1173 | 3 | 1 | 0 | **0** | 0 | 0 | 0 |
+| answers, of 146: turbo | 102 | 102 | 102 | | 101 | 95 | **75** |
+| cut out of a sentence, of 286 | 136 | 135 | 126 | | 118 | 98 | 50 |
+| not "send", of 1015 | 47 | 46 | 39 | | 32 | 20 | **14** |
+
+Turbo's are of fewer recordings, as some timed out: the test had it hear many at once then,
+and now has one after another. It hasn't run again since.
+
+So Parakeet's 0.25 is enough, which is 0.6 on its scale (`sureAnswer` in `internal/doubt`).
+Turbo keeps to 0.8: it takes other words for "send" as it is, more with less, and what is
+sent can't be taken back. Those numbers are for a word that the page waits for: only it knows
+whether "send" is on the button.
+
+**It still works less than half of the time with Parakeet:** 69 of 168, as it writes down only
+73 as "send". The rest are "sender", "sand", "sando", "ascend" and the like, and now and then
+another language's "sen då". With turbo 75 of 146 count. These are a synthesiser's voices, some
+of which do add a vowel at the end, and people may fare better. "Yes" is not judged here.
 
 ### "Cancel" and "second"
 

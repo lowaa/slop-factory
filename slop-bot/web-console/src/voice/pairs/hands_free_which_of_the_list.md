@@ -50,6 +50,8 @@
 - speaking: yes
 
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - says: “That was too short to be sure of. Which chat? Say its name, “the first one” or “leave it”. What would you like to do?”
 - notice: That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.

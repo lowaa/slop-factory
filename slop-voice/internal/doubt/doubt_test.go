@@ -83,3 +83,14 @@ func TestAnEngineThatDoesntSayHowSureItIsIsNotSure(t *testing.T) {
 	assert.Equal(t, []string{"unclear Approve", "unclear 9"}, find(&provider.Transcription{Text: content.NewText("Approve ticket 9, it took 3 days.")}))
 	assert.Nil(t, find(&provider.Transcription{Text: content.NewText("Yes.")}), "or no yes would ever count")
 }
+
+func TestAWordAloneMayBeSureEnoughToAnswer(t *testing.T) {
+	t.Parallel()
+	send := func(confidence, alone float64) *provider.Transcription {
+		return &provider.Transcription{Text: content.NewText("Send."), Alone: alone, Words: []provider.Word{{Text: content.NewText("Send."), Confidence: confidence}}}
+	}
+	assert.True(t, doubt.Answers(send(0.25, 0.6)))
+	assert.False(t, doubt.Answers(send(0.24, 0.59)))
+	assert.False(t, doubt.Answers(send(0.79, 0)), "a model with no scale for it")
+	assert.Len(t, doubt.Find(send(0.25, 0.6)), 1, "it is unclear all the same")
+}

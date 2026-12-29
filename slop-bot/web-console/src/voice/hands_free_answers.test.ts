@@ -96,7 +96,7 @@ describe("a question read out hands-free", () => {
     await b.utters("Merge ticket 234.", merge);
     await heard();
     await b.utters("Yes.", [{ words: "Yes", reason: "unclear" }]);
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?");
+    expect(b.announced.at(-1)).toBe("That wasn’t clear enough to be sure of. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?");
     expect(b.isHeard()).toBe(false);
     await heard();
     expect(b.microphones).toBe(1);

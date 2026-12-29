@@ -134,6 +134,12 @@ export class TestSpeaker extends TestPlayer {
 
 const settle = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); }; // oxlint-disable-line no-await-in-loop -- one microtask at a time
 
+// What Slop Voice tells of a sound besides its words.
+interface Speech {
+  speechMs?: number;
+  sureToAnswer: boolean;
+}
+
 // VoiceBench is a desk whose daemon, Slop Voice and microphone are the test.
 export class VoiceBench {
   readonly chat = new TestChat();
@@ -277,21 +283,21 @@ export class VoiceBench {
   }
 
   // Something said hands-free, and written down as text.
-  async utters(text: string, doubts: Doubt[] = [], levelDb?: number, speechMs?: number) {
+  async utters(text: string, doubts: Doubt[] = [], levelDb?: number, speech?: number | Speech) {
     await this.starts();
     await this.ends();
-    await this.written(text, doubts, levelDb, speechMs);
+    await this.written(text, doubts, levelDb, speech);
   }
 
   // Something said, and written down as text.
-  async say(text: string, doubts: Doubt[] = []) {
+  async say(text: string, doubts: Doubt[] = [], speech?: Speech) {
     await this.hold();
     this.desk.release();
-    await this.written(text, doubts);
+    await this.written(text, doubts, undefined, speech);
   }
 
-  async written(text: string, doubts: Doubt[] = [], levelDb?: number, speechMs?: number) {
-    await this.stream.receive({ kind: "transcript", utterance: ++this.said, text, final: true, doubts, speechMs, levelDb });
+  async written(text: string, doubts: Doubt[] = [], levelDb?: number, speech?: number | Speech) {
+    await this.stream.receive({ kind: "transcript", utterance: ++this.said, text, final: true, doubts, levelDb, ...(typeof speech === "number" ? { speechMs: speech } : speech) });
     await settle();
   }
 

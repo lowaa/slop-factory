@@ -1205,13 +1205,13 @@ export class VoiceDesk implements Desk {
     this.update({ transcribing: calls.some(({ said }) => said.size > 0) });
   }
 
-  private heard(call: Call, { utterance, text, doubts, spokenAt, speechMs, levelDb }: Parameters<NonNullable<SessionEvents["onTranscript"]>>[0]) {
+  private heard(call: Call, { utterance, text, doubts, spokenAt, speechMs, levelDb, sureToAnswer }: Parameters<NonNullable<SessionEvents["onTranscript"]>>[0]) {
     const said = call.said.get(utterance);
     if (!said) return;
     const shown = call.shown.get(utterance) ?? noNotices;
     this.written(call, utterance);
     const words = text.trim();
-    const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb), enough: speechMs !== undefined && speechMs >= ENOUGH_MS };
+    const prompt = { chat: said.chat, text: words, doubts, spoken: { input: call.mode === "hands_free" ? call.mode : "push_to_talk", at: spokenAt } as const, held: said.held, scrap: isScrap(call, speechMs, levelDb), enough: speechMs !== undefined && speechMs >= ENOUGH_MS, sure: sureToAnswer };
     const own = this.isOwnVoice(call, said, prompt, levelDb);
     // Else nothing in it can count, nor tell how loud the user is.
     const counts = words && (said.over ? spokenOrder(words) === "quiet" : !own);

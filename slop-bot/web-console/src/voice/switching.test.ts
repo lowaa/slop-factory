@@ -837,11 +837,19 @@ describe("answering aloud", () => {
     expect(b.chat.sent).toEqual([]);
   });
 
+  it("takes an unclear “send” by the button only if it is sure enough for an answer", async () => {
+    await ask();
+    await b.say("Send.", unclear("Send"));
+    expect(b.chat.sent).toEqual([]);
+    await b.say("Send.", unclear("Send"), { sureToAnswer: true });
+    expect(b.chat.sent.map(({ text }) => text)).toEqual(["Merge ticket 230."]);
+  });
+
   it("asks again each time it can't tell, and never sends the answer", async () => {
     await ask();
     await b.say("Yes.", unclear("Yes"));
-    expect(b.state.notice).toBe("That sounded like “Yes.”. Say “send”, “discard” or the right number.");
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. You said: Merge ticket 230. Say “send”, “discard” or the right number. What would you like to do?");
+    expect(b.state.notice).toBe("That wasn’t clear enough to be sure of, so it didn’t answer the question. Say it again, or answer on screen.");
+    expect(b.announced.at(-1)).toBe("That wasn’t clear enough to be sure of. You said: Merge ticket 230. Say “send”, “discard” or the right number. What would you like to do?");
     await b.say("Merge all of them.");
     await b.say("  ");
     expect(b.announced).toHaveLength(4);
@@ -902,7 +910,7 @@ describe("answering aloud", () => {
     await b.say("Open the slop chat");
     await b.say("Planning.", unclear("Planning"));
     expect(b.shown).toEqual([]);
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?");
+    expect(b.announced.at(-1)).toBe("That wasn’t clear enough to be sure of. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?");
     await b.say("Planning.");
     expect(b.shown).toEqual(["8"]);
   });

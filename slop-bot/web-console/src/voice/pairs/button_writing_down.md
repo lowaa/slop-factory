@@ -69,6 +69,8 @@
 - transcribing: none
 
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - says: “You said: Send. Is that right?”
 - question: doubts “Send.”

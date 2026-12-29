@@ -44,6 +44,8 @@
 ## says “Send that”
 ## says “Send it”
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - 1 s later, drops what is heard
 - 1 s later, says: “You said: So. Send it?”

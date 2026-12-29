@@ -55,6 +55,8 @@
 - speaking: yes
 
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - ends what is heard
 - says: “I didn’t catch that. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”

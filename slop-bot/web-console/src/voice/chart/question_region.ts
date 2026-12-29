@@ -1,5 +1,5 @@
-import { pressed } from "../buttons";
-import { answerToCommand } from "../command_question";
+import { isLabel, pressed } from "../buttons";
+import { answerToCommand, isOfList } from "../command_question";
 import { openQuestion } from "../desk";
 import type { Stray } from "../held";
 import { heldOrder, isDropping } from "../held_orders";
@@ -137,11 +137,16 @@ const understood: Moves<"ANSWER"> = [
 ];
 
 // isOwnButton reports whether words are on a button of the question that is open, or
-// mean its "no". unclear: they may have been misheard, which is too little to agree by.
-export function isOwnButton(context: Asked, text: string, unclear: boolean) {
+// mean its "no".
+export function isOwnButton(context: Asked, text: string) {
   const open = openIn(context);
-  const button = open && pressed(buttonsOf(open), text);
-  return button === "no" || (!!open && isDropping(text)) || (!!button && !unclear);
+  return !!open && (!!pressed(buttonsOf(open), text) || isDropping(text));
+}
+
+// isOwnYes reports whether words are all that is on the button that agrees to it.
+export function isOwnYes(context: Asked, text: string) {
+  const open = openIn(context);
+  return !!open && isLabel(buttonsOf(open).yes, text);
 }
 
 // Whoever isn't looking has to hear each time that they weren't understood. A
@@ -208,8 +213,8 @@ const answer = (...before: Effect[]): Moves<"ANSWER"> => [
   },
   ...understood.slice(1),
   { when: { name: "to what waits, and not understood", holds: (context, { id }) => isWaiting(context, id) }, act: (_, event) => ({ do: [notUnderstood(event, "You’ll be asked again.")] }) },
-  { when: isTold, to: "being_read", act: (context, event) => tell(context, event, [...before, notUnderstood(event, hint(openIn(context)!))]) },
-  { act: (context, event) => ({ keep: { missed: missed(context, event) }, do: [notUnderstood(event, hint(openIn(context)!))] }) },
+  { when: isTold, to: "being_read", act: (context, event) => tell(context, event, [...before, noAnswer(context, event)], isUnclear(context, event) ? unclear.said : undefined) },
+  { act: (context, event) => ({ keep: { missed: missed(context, event) }, do: [noAnswer(context, event)] }) },
 ];
 
 const notAnAnswer: Record<AnswerDoubt, { shown: string; said: string }> = {
@@ -219,6 +224,13 @@ const notAnAnswer: Record<AnswerDoubt, { shown: string; said: string }> = {
   stop: { shown: "That may have been “Stop”, so it didn’t answer the question. Say “no”, or answer on screen.", said: "I’m not sure what that was." },
   own: { shown: "That may have been this page’s own words, so it didn’t count. Say “yes” to agree, or answer on screen.", said: "That may have been my own voice." },
 };
+
+const unclear = { shown: "That wasn’t clear enough to be sure of, so it didn’t answer the question. Say it again, or answer on screen.", said: "That wasn’t clear enough to be sure of." };
+// isUnclear reports whether words were an answer, had they been clear. Over the list
+// they are said back instead, as they may be any chat's name.
+const isUnclear = ({ command, ...others }: Context, { text, unclear: is }: Of<"ANSWER">) =>
+  is && !isOfList(command) && mayAnswer(openIn({ command, ...others })!, text);
+const noAnswer = (context: Context, event: Of<"ANSWER">) => isUnclear(context, event) ? notice(unclear.shown) : notUnderstood(event, hint(openIn(context)!));
 
 const toldOnScreen = (_: Context, { why }: Of<"ANSWER_DOUBTED">): Did => ({ do: [notice(notAnAnswer[why].shown)] });
 

@@ -534,6 +534,29 @@ func TestDoubtsAreForConversationsAlone(t *testing.T) {
 	}
 }
 
+func TestAnUnclearWordMayBeSureEnoughToAnswer(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		alone     float64
+		dictation bool
+		want      bool
+	}{
+		"unclear":           {0.6, false, true},
+		"hardly heard":      {0.1, false, false},
+		"part of dictation": {0.6, true, false},
+	} {
+		conv := &conversation{ctx: t.Context(), out: make(chan *outgoing, 1), metrics: metrics.New(&metrics.Options{})}
+		said := &provider.Transcription{Alone: c.alone, Text: content.NewText("Send."), Words: []provider.Word{{Text: content.NewText("Send."), Confidence: 0.25}}}
+		(&heard{c: conv, dictation: c.dictation}).Transcribed(3, said, nil)
+		got := (<-conv.out).res.GetTranscript()
+		assert.Equal(t, c.want, got.GetSureToAnswer(), name)
+		if !c.dictation {
+			require.Len(t, got.GetDoubts(), 1, name)
+			assert.Equal(t, pb.DoubtReason_DOUBT_REASON_UNCLEAR, got.GetDoubts()[0].GetReason(), "it is still in doubt to a page that expects no answer")
+		}
+	}
+}
+
 func TestWhatNobodyMayHaveSaid(t *testing.T) {
 	t.Parallel()
 	brief, madeUp := pb.DoubtReason_DOUBT_REASON_BRIEF, pb.DoubtReason_DOUBT_REASON_MADE_UP

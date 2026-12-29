@@ -4,6 +4,7 @@
 ## says “Send that”
 ## says “Send it”
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
 
 - sends to 7 (start): “Merge ticket 234.”
 - stops what is said
@@ -46,6 +47,13 @@
 - ends what is heard
 - says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - notice: That sounded like “Delete that.”. Say “send”, “discard” or the right number.
+
+## says “Send”, too unclear
+
+- stops what is said
+- ends what is heard
+- says: “That wasn’t clear enough to be sure of. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
+- notice: That wasn’t clear enough to be sure of, so it didn’t answer the question. Say it again, or answer on screen.
 
 ## says “Help”, too short to be sure of
 ## says “What are we stuck on?”

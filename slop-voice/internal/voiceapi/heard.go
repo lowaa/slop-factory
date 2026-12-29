@@ -86,6 +86,7 @@ func (h *heard) Transcribed(utterance int64, said *provider.Transcription, sound
 			h.c.metrics.Strayed(h.input, strays[stray])
 			res.Doubts = append(res.Doubts, &pb.Doubt{Words: res.GetText(), Reason: doubtReasons[stray]})
 		}
+		res.SureToAnswer = doubt.Answers(said)
 		if sound != nil {
 			// All there is to go by when somebody asks where words came from.
 			h.c.log.Info("an utterance was written down", "input", h.input, "speech", speech, "level_db", math.Round(sound.Level), "doubt", strays[stray])

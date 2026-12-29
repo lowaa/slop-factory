@@ -3,6 +3,7 @@
 ## says “Yes”
 ## says “Send it”
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
 ## taps yes
 
 - sends to 7 (start): “Merge ticket 234.”
@@ -42,6 +43,12 @@
 
 - says: “I didn’t catch that. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
 - notice: That sounded like “Send that.”. Say “send”, “discard” or the right number.
+- speaking: yes
+
+## says “Send”, too unclear
+
+- says: “That wasn’t clear enough to be sure of. You said: Merge ticket 234. Say “send”, “discard” or the right number. What would you like to do?”
+- notice: That wasn’t clear enough to be sure of, so it didn’t answer the question. Say it again, or answer on screen.
 - speaking: yes
 
 ## says “Help”, too short to be sure of

@@ -135,6 +135,15 @@ describe("an utterance, now that it is written down", () => {
     ["has a question read again that it talked over", { over: { id: "q", reading: 1 } }, says("Yes."), {}, ["talked_over", "notice"]],
   ] as const)("%s", (...[, said, words, how, does]) => { expect(written(said, words, how).does).toEqual(does); });
 
+  it("is sure of the button’s own word sooner, but not of what the page said too", () => {
+    const question = { key: 1, why: "doubts" as const, chat, text: "Merge ticket 47", doubts: [], aloud: true };
+    const send = (sure: boolean, echo?: boolean) => written({ answers: "q" }, says("Send.", { ...doubt("unclear"), sure }), { echo }, { question }).effects;
+    expect(send(true)).toEqual([expect.objectContaining({ do: "give_answer", doubts: [] })]);
+    const doubted = [expect.objectContaining({ do: "give_answer", doubts: [expect.objectContaining({ reason: "unclear" })] })];
+    expect(send(false)).toEqual(doubted);
+    expect(send(true, true)).toEqual(doubted);
+  });
+
   it("says more of the reply read last, in this chat alone", () => {
     const heard = { told: ["19", "20"], visit: { id: "7" } };
     expect(written({ request }, says("More detail."), {}, heard).effects[0]).toEqual({ do: "read_more", message: "20" });

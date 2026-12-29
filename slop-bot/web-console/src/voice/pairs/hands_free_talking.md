@@ -67,6 +67,8 @@
 - hands-free: on
 
 ## says “Send”, too short to be sure of
+## says “Send”, unclear but sure enough for an answer
+## says “Send”, too unclear
 
 - hands-free: on
 - held: “Send.”

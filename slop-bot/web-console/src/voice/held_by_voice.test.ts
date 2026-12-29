@@ -228,7 +228,7 @@ describe("“Send that”", () => {
     await heardOut(b);
     await b.utters("Yes.", [{ words: "Yes", reason: "unclear" }]);
     expect(sent()).toEqual([]);
-    expect(b.announced.at(-1)).toBe("I didn’t catch that. You said: One. Say “send” or “don’t send”. What would you like to do?");
+    expect(b.announced.at(-1)).toBe("That wasn’t clear enough to be sure of. You said: One. Say “send” or “don’t send”. What would you like to do?");
   });
 
   it("takes no yes that was said before all of it was read", async () => {
