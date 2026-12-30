@@ -638,7 +638,6 @@ an utterance as before.
 
 A lone "yes" had to be 0.8 sure too. `TestAccuracyOfAYes` has people say it alone and in the
 middle of a sentence, and "yet", "yellow", "yesterday", "yeah", "send", "no", "stop" and the like.
-YESTABLE
 
 ### "Cancel" and "second"
 
