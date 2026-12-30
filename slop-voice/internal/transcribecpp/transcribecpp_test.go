@@ -275,6 +275,37 @@ func TestTranscribe(t *testing.T) {
 	assert.Len(t, args, 1, "no card, only the threads")
 }
 
+// Only the variant that has a lead is spared what came before a short sound.
+func TestWhatCameBeforeAShortSound(t *testing.T) {
+	t.Parallel()
+	const second = 2 * 16000
+	pcm := strings.Repeat("--", second/2) + strings.Repeat("ab", second/20)
+	for name, tc := range map[string]struct {
+		model  string
+		before time.Duration
+		left   int // bytes of what came before
+	}{
+		"Parakeet":                          {"on the cpu", time.Second, second * 3 / 10},
+		"Parakeet, with less than its lead": {"on the cpu", 100 * time.Millisecond, second},
+		"Parakeet, of an utterance":         {"on the cpu", 0, second},
+		"a Parakeet it hasn't met":          {"another parakeet", time.Second, second},
+		"another maker's model":             {"another maker's", time.Second, second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, err := newRig(t).load(t, tc.model, "")
+			require.NoError(t, err)
+			r := &provider.Recording{Audio: content.NewBuffer(content.Format{SampleRate: 16000}, len(pcm)), Before: tc.before}
+			require.NoError(t, r.Audio.Append([]byte(pcm)))
+			said, err := w.Transcribe(t.Context(), r)
+			require.NoError(t, err)
+			text := said.Text.Reveal()
+			assert.Equal(t, tc.left, strings.Count(text, "-"))
+			assert.Equal(t, second/20, strings.Count(text, "ab"), "all of the sound")
+		})
+	}
+}
+
 func TestHowSureItIs(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {

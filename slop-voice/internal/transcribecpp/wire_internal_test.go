@@ -42,7 +42,7 @@ func TestAudioThatIsDiscardedOnItsWay(t *testing.T) {
 		r := &provider.Recording{Audio: content.NewBuffer(content.Format{SampleRate: sampleRate}, size)}
 		require.NoError(t, r.Audio.Append(loud))
 		to := &pipe{room: room, then: r.Audio.Discard}
-		return to, ask(to, r)
+		return to, ask(to, r, 0)
 	}
 	to, err := send(head + size)
 	require.ErrorIs(t, err, content.ErrDiscarded)

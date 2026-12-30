@@ -41,7 +41,9 @@ type host struct {
 	// cancelled.
 	turn chan struct{}
 	// sure is how to read what the model says of a token, once it is loaded.
-	sure     *sureness
+	sure *sureness
+	// lead is how much it gets of what came before a short sound.
+	lead     lead
 	patience time.Duration
 	close    sync.Once
 }
@@ -70,7 +72,8 @@ func (h *host) load() error {
 		return errFailed
 	}
 	status := m.status()
-	h.sure = surenessOf(m.text(), m.text())
+	arch, variant := m.text(), m.text()
+	h.sure, h.lead = surenessOf(arch, variant), leadOf(arch, variant)
 	switch {
 	case status == statusNoCard:
 		return placed.ErrNoCard
@@ -133,7 +136,7 @@ func (h *host) exchange(ctx context.Context, r *provider.Recording) (*provider.T
 	if r.Audio.Len() == 0 {
 		return (&answer{}).transcription(h.sure), nil // the engine refuses to look at nothing
 	}
-	asked := ask(h.In, r)
+	asked := ask(h.In, r, h.lead)
 	if asked != nil && !errors.Is(asked, content.ErrDiscarded) {
 		h.Kill()
 		return nil, errFailed

@@ -96,7 +96,10 @@ func (b *Buffer) Discard() {
 }
 
 // Reader reads the audio from the start, without another copy of the whole.
-func (b *Buffer) Reader() io.Reader { return &bufferReader{b: b} }
+func (b *Buffer) Reader() io.Reader { return b.ReaderFrom(0) }
+
+// ReaderFrom is Reader, but starts so many bytes in.
+func (b *Buffer) ReaderFrom(at int) io.Reader { return &bufferReader{b: b, at: at} }
 
 type bufferReader struct {
 	b  *Buffer

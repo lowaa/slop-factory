@@ -36,10 +36,12 @@ const (
 
 var errRate = errors.New("transcribecpp: not the sample rate it takes")
 
-// ask writes r. If its audio is discarded meanwhile the rest is silence, as the host
+// ask writes r, with no more than l of what came before a short sound. If its audio is discarded meanwhile the rest is silence, as the host
 // was told how much comes, and the error is content.ErrDiscarded.
-func ask(to io.Writer, r *provider.Recording) error {
+func ask(to io.Writer, r *provider.Recording, l lead) error {
 	size := r.Audio.Len()
+	from := l.skipped(r.Before, size)
+	size -= from
 	head := []byte{opTranscribe}
 	var terms []string
 	for _, term := range r.Vocabulary {
@@ -56,7 +58,7 @@ func ask(to io.Writer, r *provider.Recording) error {
 	if _, err := to.Write(head); err != nil {
 		return err
 	}
-	written, err := io.CopyN(to, r.Audio.Reader(), int64(size))
+	written, err := io.CopyN(to, r.Audio.ReaderFrom(from), int64(size))
 	if errors.Is(err, content.ErrDiscarded) {
 		if _, broken := to.Write(make([]byte, int64(size)-written)); broken != nil {
 			return broken

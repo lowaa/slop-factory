@@ -4,6 +4,7 @@ package provider
 
 import (
 	"context"
+	"time"
 
 	"github.com/lowaa/slop-factory/slop-voice/internal/content"
 )
@@ -32,6 +33,9 @@ type Recording struct {
 	Vocabulary []content.Text
 	// Orders are whole utterances that it may well be, as a hint.
 	Orders []string
+	// Before is how much of Audio came before the short sound that it is of, or 0 if
+	// that isn't known. An engine that such audio confuses may leave most of it out.
+	Before time.Duration
 }
 
 // Transcription is what was said.
