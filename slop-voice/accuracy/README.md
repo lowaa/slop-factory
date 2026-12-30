@@ -645,7 +645,7 @@ On 29 December 2026, written down as "yes", and at least so sure:
 | --- | --- | --- | --- | --- | --- |
 | said alone, by 300 other people: Parakeet | 273 | 273 | **272** | 268 | 150 |
 | cut out of a sentence, of 150 | 139 | 139 | 139 | 133 | 61 |
-| not "yes", of 1071 | 1 | 1 | **0** | 0 | 0 |
+| not "yes", of 660 | 1 | 1 | **0** | 0 | 0 |
 | said alone: turbo | 277 | 277 | 275 | 269 | **98** |
 | cut out of a sentence | 145 | 145 | 145 | 142 | 51 |
 | not "yes" | 3 | 3 | 3 | 3 | **1** |
@@ -654,7 +654,7 @@ On 29 December 2026, written down as "yes", and at least so sure:
 | --- | --- | --- | --- | --- | --- |
 | said alone, by 150 people: Parakeet | 138 | 138 | **137** | 134 | 70 |
 | cut out of a sentence, of 300 | 273 | 273 | 267 | 252 | 78 |
-| not "yes", of 2336 | 4 | 4 | **3** | 2 | 0 |
+| not "yes", of 2287 | 4 | 4 | **3** | 2 | 0 |
 | said alone: turbo | 142 | 141 | 139 | 136 | **54** |
 | cut out of a sentence | 287 | 287 | 285 | 278 | 93 |
 | not "yes" | 5 | 5 | 5 | 2 | **0** |
