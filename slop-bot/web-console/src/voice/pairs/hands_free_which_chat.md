@@ -56,6 +56,12 @@
 - notice: That was too short to be sure of, so it didn’t answer the question. Say it again, or answer on screen.
 - speaking: yes
 
+## says “Yes”, unclear but sure enough for an answer
+
+- says: “That wasn’t clear enough to be sure of. Which conversation? Say its name, “the first one”, “leave it” or “send as a message”. What would you like to do?”
+- notice: That wasn’t clear enough to be sure of, so it didn’t answer the question. Say it again, or answer on screen.
+- speaking: yes
+
 ## says “Help”, too short to be sure of
 ## says “What are we stuck on?”
 

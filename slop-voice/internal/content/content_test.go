@@ -65,6 +65,10 @@ func TestBufferHoldsUpToItsLimitAndClearsOnDiscard(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []byte{1, 2, 3, 4, 5, 6}, got)
 
+	got, err = io.ReadAll(b.ReaderFrom(4))
+	require.NoError(t, err)
+	assert.Equal(t, []byte{5, 6}, got)
+
 	half := b.Reader()
 	_, err = io.ReadFull(half, make([]byte, 2))
 	require.NoError(t, err)

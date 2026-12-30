@@ -67,6 +67,12 @@
 - 1 s later, question: doubts “Switch to Send.”
 - 1 s later, speaking: yes
 
+## says “Yes”, unclear but sure enough for an answer
+
+- 1 s later, says: “You said: Switch to Yes. Is that right?”
+- 1 s later, question: doubts “Switch to Yes.”
+- 1 s later, speaking: yes
+
 ## says “Help”, too short to be sure of
 
 - 1 s later, sends to 7 (start): “Switch to Help.”

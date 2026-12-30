@@ -53,6 +53,12 @@
 - 1 s later, command: held “So.”
 - 1 s later, speaking: yes
 
+## says “Yes”, unclear but sure enough for an answer
+
+- says: “You said: Yes. Is that right?”
+- question: doubts “Yes.”
+- speaking: yes
+
 ## says “Help”, too short to be sure of
 
 - held: “Then.”, “So.”, “Help.”

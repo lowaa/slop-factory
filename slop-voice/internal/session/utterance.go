@@ -20,6 +20,7 @@ type Utterance struct {
 	profile *config.Profile
 	names   []content.Text
 	orders  []string
+	before  time.Duration
 	audio   *content.Buffer
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -67,6 +68,10 @@ func (u *Utterance) Write(pcm []byte) error { return u.audio.Append(pcm) }
 // Expect hints that all of it may be one of these. Call it before Transcribe.
 func (u *Utterance) Expect(orders []string) { u.orders = orders }
 
+// Follows says how much of it came before the short sound that it is of. Call it before
+// Transcribe.
+func (u *Utterance) Follows(before time.Duration) { u.before = before }
+
 // Local reports whether it is transcribed on this machine.
 func (u *Utterance) Local() bool { return !u.profile.SendsOffHost }
 
@@ -89,7 +94,7 @@ func (u *Utterance) Transcribe(ctx context.Context) (*provider.Transcription, er
 	stop := context.AfterFunc(ctx, u.cancel)
 	defer stop()
 	var said *provider.Transcription
-	recording := &provider.Recording{Audio: u.audio, Vocabulary: u.vocabulary(), Orders: u.orders}
+	recording := &provider.Recording{Audio: u.audio, Vocabulary: u.vocabulary(), Orders: u.orders, Before: u.before}
 	err := u.s.calling.Call(u.profile, func() (err error) {
 		if said, err = u.with.Transcribe(u.ctx, recording); err != nil {
 			return err

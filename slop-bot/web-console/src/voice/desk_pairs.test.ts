@@ -139,6 +139,7 @@ const events: Record<string, Step> = {
   "says “Send it”": says("Send it."),
   "says “Send”, too short to be sure of": says("Send.", brief("Send."), 480),
   "says “Send”, unclear but sure enough for an answer": says("Send.", unclear("Send."), { speechMs: 480, sureToAnswer: true }),
+  "says “Yes”, unclear but sure enough for an answer": says("Yes.", [{ words: "Yes", reason: "unclear" }], { speechMs: 480, sureToAnswer: true }),
   "says “Send”, too unclear": says("Send.", unclear("Send."), { speechMs: 480, sureToAnswer: false }),
   "says “Help”, too short to be sure of": says("Help.", brief("Help."), 480),
   "says “What are we stuck on?”": says("What are we stuck on?"),

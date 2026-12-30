@@ -1,6 +1,7 @@
 # hands-free, which of the list
 
 ## says “Yes”
+## says “Yes”, unclear but sure enough for an answer
 
 - says: “I heard “Yes”. Which chat? Say its name, “the first one” or “leave it”. What would you like to do?”
 - notice: That sounded like “Yes.”. Say its name, “the first one” or “cancel”.

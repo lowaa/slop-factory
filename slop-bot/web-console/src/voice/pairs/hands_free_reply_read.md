@@ -68,6 +68,11 @@
 
 - held: “Send.”
 
+## says “Yes”, unclear but sure enough for an answer
+
+- says: “You said: Yes. Is that right?”
+- question: doubts “Yes.”
+
 ## says “Help”, too short to be sure of
 
 - held: “Help.”

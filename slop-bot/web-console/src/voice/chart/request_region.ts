@@ -152,8 +152,8 @@ const isBriefAnswer = (context: Context, { words: { text, enough } }: Of<"WRITTE
   picks(context.command, text) || (!!enough && isOwnButton(context, text));
 
 // stillDoubted is what is in doubt of an answer. An unclear yes is none, as what it
-// does can't be taken back. But the very word that is on the button is expected, so it
-// takes less to be sure of it, unless it may be the page's own voice.
+// does can't be taken back. But "yes" alone and the very word that is on the button are
+// expected, so it takes less to be sure of them, unless it may be the page's own voice.
 const stillDoubted = (context: Context, { words: { text, doubts, sure }, echo }: Of<"WRITTEN">) =>
   sure && !echo && isOwnYes(context, text) ? doubts.filter(({ reason }) => reason !== "unclear") : doubts;
 

@@ -595,6 +595,25 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		d.say("___aaaaa___")
 		assert.Contains(t, d.told(), "started 2", "and the next is heard as ever")
 	})
+	run("is told apart from what came before it", everything, func(t *testing.T, d *desk) {
+		var before []time.Duration
+		var of []string
+		d.engine.transcribe = func(_ context.Context, r *provider.Recording) (*provider.Transcription, error) {
+			before, of = append(before, r.Before), append(of, spelled(r.Audio))
+			return &provider.Transcription{Text: content.NewText("other")}, nil
+		}
+		d.say("____ss___")
+		d.say(strings.Repeat("_", 40) + "ss___")
+		d.say("aaaaa______")
+		require.Len(t, before, 3)
+		for i, r := range of[:2] {
+			letters := strings.Index(r, "ss")
+			assert.Equal(t, time.Duration(letters)*100*time.Millisecond, before[i].Round(100*time.Millisecond), "%s", r)
+		}
+		assert.Equal(t, 400*time.Millisecond, before[0])
+		assert.Greater(t, before[1], before[0], "as much as was kept")
+		assert.Zero(t, before[2], "an utterance is all of it speech")
+	})
 	run("is nobody's business if it is anything else", everything, func(t *testing.T, d *desk) {
 		d.say("aa___bb___")
 		assert.Empty(t, d.told())

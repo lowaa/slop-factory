@@ -5,6 +5,7 @@
 ## says “Send it”
 ## says “Send”, too short to be sure of
 ## says “Send”, unclear but sure enough for an answer
+## says “Yes”, unclear but sure enough for an answer
 ## taps yes
 
 - sends to 7 (start): “Merge ticket 234.”

@@ -79,6 +79,13 @@
 - question: doubts “Send.”
 - speaking: yes
 
+## says “Yes”, unclear but sure enough for an answer
+
+- ends what is heard
+- says: “You said: Yes. Is that right?”
+- question: doubts “Yes.”
+- speaking: yes
+
 ## says “Help”, too short to be sure of
 
 - ends what is heard

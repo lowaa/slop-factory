@@ -24,7 +24,7 @@ know either) and the rest, by the words `names.json` tags in each sentence.
 `uv run --script accuracy/test_score.py` tests it.
 
 To choose how sure a model has to be of an order, use other people than the tests above
-do, or they judge themselves. `--others` gets 300 for each of six words (2.4 GB to
+do, or they judge themselves. `--others` gets 300 for each of seven words (2.4 GB to
 download):
 
 ```sh
@@ -69,6 +69,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=<its name there> \
 | short commands | 12 of Kokoro's voices say thirteen commands, and "Thank you" | that all of two words or more are sent, none of them as "Stop", and "Thank you" isn't |
 | a voice further away | 14 people, each with someone 10 to 25 dB quieter, in turns with them and all through | nothing: `distance.ts` then counts whom the page holds back |
 | an answer | 28 of Kokoro's voices say "Send", at four speeds, and people say it and what sounds like it in the middle of a sentence | that 35% of the answers count, and at most 2% of all that isn't "send" does |
+| a "yes" | 150 people say "yes", others say it in the middle of a sentence, and so do people "yet", "yellow", "no" and other words | that 80% of those said alone count with Parakeet and 30% with any other model, and at most 1% of the other words do |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
 
 ## What it scored
@@ -229,8 +230,8 @@ until that hint is changed for it.
 
 `parakeet-ultra` can be [chosen beside turbo](../README.md#parakeet-a-further-choice). On
 28 December 2026 it was given every test here that needs a transcriber, through its own
-adapter, and turbo was given them again beside it. **It passes all but two,** so
-`listen-gpu` keeps turbo.
+adapter, and turbo was given them again beside it. **It passes all but one,** [an early
+"stop"](#what-comes-before-a-short-sound), so `listen-gpu` keeps turbo.
 
 |  | `parakeet-ultra` | `whisper-large-v3-turbo` |
 | --- | --- | --- |
@@ -243,24 +244,19 @@ adapter, and turbo was given them again beside it. **It passes all but two,** so
 | "stop" with others talking | 81 | 98 |
 | "up", "down", "left" and "off" sent, of 400 | 2 | 2 |
 | short commands of two words or more sent, of 204 | 203 | 203 |
-| "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 86 to 97 | 93 to 99 |
-| the same, at -35 dB | 76 | 92 |
-| echoes taken for an order there, nine sets | **0** | 11 |
-| an early "stop", 1 to 2.5 s into a reply that says it later on, target 88 of 100 | 89, 88, **82, missed**, 91 | 96 to 99 |
-| in one that starts with it, 1 to 2.5 s in, target 25 of 100 | 44, 66, 72, 78 | 49, 41, 87, 96 |
+| "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 91 to 97 | 93 to 99 |
+| the same, at -35 dB | 75 | 92 |
+| echoes taken for an order there, nine sets | 2 | 11 |
+| an early "stop", 1 to 2.5 s into a reply that says it later on, target 88 of 100 | **83, 79**, 90, **86, missed** | 96 to 99 |
+| in one that starts with it, 1 to 2.5 s in, target 25 of 100 | 65, 66, 85, 85 | 49, 41, 87, 96 |
 | echoes taken for an order there, 80 replies | 0 | 0 |
-| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | **79, 74, missed** | 95, 98 |
+| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | 81, 89 | 95, 98 |
 | echoes that ended a reply there, of 576 | 0 | 20 |
 
 The rows about "stop" over a reply are of 29 December 2026, with the scale for
-[a word said alone](#a-word-said-alone). Without it 72 to 83 of 100 ended the reply that
-says it later on, 14 the one that starts with it at 1 s, and 70 and 67 a reply's own "stop".
-
-What still misses isn't sureness but the word: Parakeet knows many languages, and
-writes "стоп", "sta" or nothing for a clipped "stop", though it is told that the language is
-English. The less there is before the word, the better it does. Of 200 other people's
-"stop", given to it with 1 s of silence before, it wrote 151 down as an order, and with
-0.3 s 173. Over a reply it gets about 1.3 s.
+[a word said alone](#a-word-said-alone) and [less of what comes before the
+word](#what-comes-before-a-short-sound). Parakeet's are of 150 people. Turbo's are of 100,
+from before `fetch.py` got 50 more, so a few in 100 between them mean little.
 
 The hint for short orders goes to it as names to expect do, which only makes it
 favour a word that it has begun to hear. With it 0 to 2 more of 100 people's "stop" were
@@ -342,6 +338,73 @@ ended the reply at the first try, and how many more at the second:
 | echoes that ended a reply, of 272 | 0 | 0 | 0 |
 
 Parakeet writes these people's "stop" down less often than that of the tests' own.
+
+With [less of what comes before](#what-comes-before-a-short-sound) Parakeet is surer, so a
+stricter scale was tried again on the same people, with 0.4 s before the sound:
+
+|  | 0.25 and 0.5 | 0.35 and 0.65 |
+| --- | --- | --- |
+| a reply that says it later on, at 1 s | 76 + 0 | 74 + 0 |
+| at 2.5 s | 76 + 0 | 74 + 0 |
+| one that starts with it, at 1 s | 13 + 42 | 13 + 35 |
+| at 1.5 s | 19 + 40 | 19 + 34 |
+| echoes that ended a reply, of 272 | 0 | 0 |
+
+So it stays as it is: the stricter one only loses people.
+
+### What comes before a short sound
+
+A short sound over a reply is written down with about 1.3 s from before it. Parakeet knows
+many languages, and the more there is before a clipped word, the more often it writes it down
+in another one. So it gets no more than 0.4 s (`leads` in `internal/transcribecpp/lead.go`).
+Whisper gets all of it, as before.
+
+`TestSurenessOfAnOrder` chose that on 29 December 2026, on the 300 other people. How many of
+their "stop"s were written down as an order and at least 0.25 sure:
+
+| before the sound | -16 dB | -20 dB | -30 dB | "up", "off", "go", "down" and "left", of 1500 | echoes of other words, of 2867 |
+| --- | --- | --- | --- | --- | --- |
+| all | 180 | 141 | 124 | 0 | 0 |
+| 0.7 s | 197 | 173 | 166 | 0 | 0 |
+| 0.5 s | 218 | 204 | 216 | 0 | 0 |
+| **0.4 s** | **227** | **213** | **224** | 0 | 0 |
+| 0.3 s | 221 | 206 | 225 | 0 | 0 |
+| 0.2 s | 224 | 205 | 226 | 0 | 0 |
+| 0.1 s | 222 | 202 | 210 | 0 | 0 |
+| none | 199 | 182 | 150 | 0 | 0 |
+
+Written down as an order but less sure were "up", "left" and "down" once each, with 0.4 s,
+0.5 s and none, and two echoes with 0.2 s.
+
+The sound begins where the detector hears speech, which is after the hiss of "stop". Without
+a lead that is cut off.
+
+The tests' own 150 people, on the same day. How many ended the reply at the first try, or at
+either for the one that starts with it:
+
+|  | all of what came before | 0.4 s | target |
+| --- | --- | --- | --- |
+| a reply's own "stop", 1.5 s in | 105 | 122 | 120 |
+| 2 s in | 113 | 134 | 120 |
+| a reply that says it later on, 1 s in | 129 | 125, missed | 132 |
+| 1.5 s in | 120 | 119, missed | 132 |
+| 2 s in | 113 | 135 | 132 |
+| 2.5 s in | 125 | 129, missed | 132 |
+| one that starts with it, 1 s in | 57 | 97 | 38 |
+| 1.5 s in | 80 | 99 | 38 |
+| 2 s in | 108 | 127 | 38 |
+| 2.5 s in | 103 | 127 | 38 |
+| "stop" over a reply, -13 to -30 dB | 136 to 146 | 136 to 146 | 120 |
+| the same, at -35 dB | 113 | 113 | |
+
+Two echoes in patches were taken for "stop" over a reply that doesn't say it, of 1751
+sounds, and none with all of the audio. The test allows 13, and turbo had 11. No other echo
+was taken for one.
+
+What an early "stop" still misses isn't silence. Of 200 of the other people's, said 1 to 2 s
+into a recording, 18 to 24 were written down as something else, in no pattern: "sta" 3 to 5
+times, "стоп" 1 to 4, "tab", "esto", "start". Another 5 to 9 were never noticed as a sound.
+With all of the audio 23 to 28 were something else.
 
 ### Words with an unsounded r
 
@@ -580,7 +643,50 @@ whether "send" is on the button.
 **It still works less than half of the time with Parakeet:** 69 of 168, as it writes down only
 73 as "send". The rest are "sender", "sand", "sando", "ascend" and the like, and now and then
 another language's "sen då". With turbo 75 of 146 count. These are a synthesiser's voices, some
-of which do add a vowel at the end, and people may fare better. "Yes" is not judged here.
+of which do add a vowel at the end, and people may fare better.
+
+Less silence before the word [helps with "stop"](#what-comes-before-a-short-sound), but hardly
+here. The 28 voices said "Send" at four speeds, straight to Parakeet with 0.5 s of silence
+after it. Written down as "send", of 112:
+
+| silence before | 1 s | 0.6 s | 0.4 s | 0.2 s | 0.1 s | none |
+| --- | --- | --- | --- | --- | --- | --- |
+|  | 32 | 33 | 37 | 39 | 38 | 52 |
+
+Only with none is it more, and still less than half. An utterance's start isn't known well
+enough to cut it there: "stop" is heard less often that way. So Parakeet gets what comes before
+an utterance as before.
+
+### An unsure "yes"
+
+A lone "yes" had to be 0.8 sure too. `TestAccuracyOfAYes` has people say it alone and in the
+middle of a sentence, and "yet", "yellow", "yesterday", "yeah", "send", "no", "stop" and the like.
+On 29 December 2026, written down as "yes", and at least so sure:
+
+| to choose by | any | 0.1 | 0.25 | 0.5 | 0.8 |
+| --- | --- | --- | --- | --- | --- |
+| said alone, by 300 other people: Parakeet | 273 | 273 | **272** | 268 | 150 |
+| cut out of a sentence, of 150 | 139 | 139 | 139 | 133 | 61 |
+| not "yes", of 660 | 1 | 1 | **0** | 0 | 0 |
+| said alone: turbo | 277 | 277 | 275 | 269 | **98** |
+| cut out of a sentence | 145 | 145 | 145 | 142 | 51 |
+| not "yes" | 3 | 3 | 3 | 3 | **1** |
+
+| to judge by | any | 0.1 | 0.25 | 0.5 | 0.8 |
+| --- | --- | --- | --- | --- | --- |
+| said alone, by 150 people: Parakeet | 138 | 138 | **137** | 134 | 70 |
+| cut out of a sentence, of 300 | 273 | 273 | 267 | 252 | 78 |
+| not "yes", of 2287 | 4 | 4 | **3** | 2 | 0 |
+| said alone: turbo | 142 | 141 | 139 | 136 | **54** |
+| cut out of a sentence | 287 | 287 | 285 | 278 | 93 |
+| not "yes" | 5 | 5 | 5 | 2 | **0** |
+
+So with 0.8 about half of the answers were refused. The 0.25 that is enough for "send" is
+enough for "yes" too, and nine in ten count. All that was taken for it then was "yet", 3 times
+of 80. The page does this for "yes" alone, not for "yeah" or "yes please".
+
+Turbo is 0.8 sure even less often, a third of the time. It has no scale of its own, so
+that stays as it was.
 
 ### "Cancel" and "second"
 

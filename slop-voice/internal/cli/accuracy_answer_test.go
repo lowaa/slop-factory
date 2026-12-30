@@ -19,8 +19,8 @@ import (
 	"github.com/lowaa/slop-factory/slop-voice/internal/provider"
 )
 
-// answer is "send" said as one, not cut out of a sentence.
-const answer = "Send."
+// answer is a word said as one, not cut out of a sentence.
+const answer = "an answer"
 
 // lone is a word said alone as it was heard.
 type lone struct {
@@ -46,14 +46,7 @@ func TestAccuracyOfAnAnswer(t *testing.T) {
 	dir := filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), "alone")
 	var all []lone
 	hear := func(t *testing.T, set, among, said string, pcm []int16) {
-		f := r.listen(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), nil)
-		for _, s := range f.said {
-			one := lone{Set: set, Among: among, Said: said, Heard: strings.ToLower(strings.Trim(s.Text.Reveal(), " .!?,")), Counts: len(doubt.Find(s)) == 0 || doubt.Answers(s)}
-			if len(s.Words) == 1 {
-				one.Sure = s.Words[0].Confidence
-			}
-			all = append(all, one)
-		}
+		all = append(all, r.alone(t, &lone{Set: set, Among: among, Said: said}, pcm)...)
 	}
 	// One after another: all at once, a slow engine keeps the last ones waiting for too long.
 	t.Run("of", func(t *testing.T) {
@@ -99,33 +92,91 @@ func TestAccuracyOfAnAnswer(t *testing.T) {
 	raw, err := json.Marshal(all)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(os.Getenv("SLOP_VOICE_ACCURACY"), fmt.Sprintf("answers-%s.json", model)), raw, 0o600))
-	taken(t, all, "choosing")
-	meant, others := taken(t, all, "judging")
+	taken(t, all, "choosing", "send")
+	shares := taken(t, all, "judging", "send")
 	// Parakeet writes hardly more of them down as "send". Whisper takes more of the others.
-	assert.GreaterOrEqual(t, meant, 0.35)
-	assert.LessOrEqual(t, others, 0.02)
+	assert.GreaterOrEqual(t, shares[answer], 0.35)
+	assert.LessOrEqual(t, shares["others"], 0.02)
 }
 
-// taken logs how much is written down as "send", by how sure of it the model was. It
-// returns the shares that count of the answers, and of all that isn't "send".
-func taken(t *testing.T, all []lone, set string) (meant, others float64) {
+// TestAccuracyOfAYes has people say "yes", alone and cut out of a sentence, and other words.
+func TestAccuracyOfAYes(t *testing.T) {
+	r := newReal(t)
+	var all []lone
+	dir := os.Getenv("SLOP_VOICE_ACCURACY")
+	t.Run("of", func(t *testing.T) {
+		for set, dirs := range map[string][]string{"choosing": {"others", "agreeing/choosing", "alone/choosing"}, "judging": {"agreeing/judging", "alone/judging", "words"}} {
+			for _, from := range dirs {
+				words, err := filepath.Glob(filepath.Join(dir, from, "*"))
+				require.NoError(t, err)
+				if len(words) == 0 && from == "others" {
+					t.Log("without the people that accuracy/fetch.py --others gets")
+				} else {
+					require.NotEmpty(t, words)
+				}
+				for _, word := range words {
+					said := filepath.Base(word)
+					t.Run(from+" "+said, func(t *testing.T) {
+						files, err := filepath.Glob(filepath.Join(word, "*.wav"))
+						require.NoError(t, err)
+						if (from == "words" || from == "others") && said == "yes" {
+							said = answer
+						}
+						for _, file := range files {
+							pcm, _ := readWAV(t, file)
+							all = append(all, r.alone(t, &lone{Set: set, Among: from, Said: said}, at(-26, trimmed(pcm)))...)
+						}
+					})
+				}
+			}
+		}
+	})
+	taken(t, all, "choosing", "yes")
+	shares := taken(t, all, "judging", "yes")
+	// Whisper has no scale for a word alone, and is 0.8 sure of few.
+	least := 0.3
+	if os.Getenv("SLOP_VOICE_ACCURACY_MODEL") == "parakeet-ultra" {
+		least = 0.8
+	}
+	assert.GreaterOrEqual(t, shares[answer], least)
+	assert.LessOrEqual(t, shares["others"], 0.01)
+}
+
+// alone is what comes of pcm in a quiet room, each as like says.
+func (r *real) alone(t *testing.T, like *lone, pcm []int16) (all []lone) {
+	t.Helper()
+	for _, s := range r.listen(t, slices.Concat(make([]int16, second/2), pcm, make([]int16, 4*second)), nil).said {
+		one := *like
+		one.Heard, one.Counts = strings.ToLower(strings.Trim(s.Text.Reveal(), " .!?,")), len(doubt.Find(s)) == 0 || doubt.Answers(s)
+		if len(s.Words) == 1 {
+			one.Sure = s.Words[0].Confidence
+		}
+		all = append(all, one)
+	}
+	return all
+}
+
+// taken logs how much is written down as word, by how sure of it the model was. It
+// returns the shares that count of the answers, of word cut out of a sentence, and of
+// all others.
+func taken(t *testing.T, all []lone, set, word string) map[string]float64 {
 	t.Helper()
 	count := func(how string, holds func(one lone) bool) map[string]float64 {
 		said, as := map[string]int{}, map[string]int{}
 		for _, one := range all {
 			kind := one.Said
-			if kind != answer && kind != "send" {
+			if kind != answer && kind != word {
 				kind = "others"
 			}
 			if one.Set == set {
 				said[kind]++
-				if one.Heard == "send" && holds(one) {
+				if one.Heard == word && holds(one) {
 					as[kind]++
 				}
 			}
 		}
 		t.Logf("%s, %s: %d of %d answers, %d of %d cut out of a sentence, and %d of %d others",
-			set, how, as[answer], said[answer], as["send"], said["send"], as["others"], said["others"])
+			set, how, as[answer], said[answer], as[word], said[word], as["others"], said["others"])
 		shares := map[string]float64{}
 		for kind, n := range said {
 			shares[kind] = float64(as[kind]) / float64(n)
@@ -135,6 +186,5 @@ func taken(t *testing.T, all []lone, set string) (meant, others float64) {
 	for _, sure := range []float64{0, 0.1, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8} {
 		count(fmt.Sprintf("at least %.2f sure", sure), func(one lone) bool { return one.Sure >= sure })
 	}
-	shares := count("that count", func(one lone) bool { return one.Counts })
-	return shares[answer], shares["others"]
+	return count("that count", func(one lone) bool { return one.Counts })
 }

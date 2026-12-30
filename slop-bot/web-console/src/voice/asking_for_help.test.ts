@@ -144,13 +144,13 @@ describe("with words in doubt", () => {
 
   const unsure = [...doubt("brief", "Send."), ...doubt("unclear", "Send")];
 
-  it("takes an unclear “send” that is sure enough for the answer it waits for", async () => {
-    await b.utters("Send.", unsure, undefined, { speechMs: 480, sureToAnswer: true });
+  it.each([["Send.", unsure], ["Yes.", doubt("unclear", "Yes")]] as const)("takes an unclear %s that is sure enough for the answer it waits for", async (words, doubts) => {
+    await b.utters(words, [...doubts], undefined, { speechMs: 480, sureToAnswer: true });
     expect(sent()).toEqual(["Merge ticket 234."]);
   });
 
   it.each([
-    ["any other yes", "Yes.", doubt("unclear", "Yes"), { level: -20, speechMs: 480 }],
+    ["any other yes", "Yeah.", doubt("unclear", "Yeah"), { level: -20, speechMs: 480 }],
     ["more than the button’s word", "Send it.", doubt("unclear", "Send it"), { level: -20, speechMs: 480 }],
     ["another question’s button", "Go.", doubt("unclear", "Go"), { level: -20, speechMs: 480 }],
     ["a click", "Send.", unsure, { level: -20, speechMs: 200 }],

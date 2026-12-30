@@ -517,6 +517,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		return
 	}
 	audio.Expect(orders)
+	audio.Follows(max(0, lasting(audio.Audio().Len()/content.BytesPerSample-l.ear.near.lasted, l.Format)))
 	pause := samples(apart, l.Format)
 	l.aside = &speech{audio: audio, sound: near, last: l.received - int64(pause), lastAt: l.arrived.Add(-apart), over: over, loud: this, judge: l.Orders(over)}
 	l.transcribe(ctx, l.aside)

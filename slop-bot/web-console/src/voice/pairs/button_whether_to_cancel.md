@@ -2,6 +2,7 @@
 
 ## says “Yes”
 ## says “Cancel the turn”
+## says “Yes”, unclear but sure enough for an answer
 
 - cancels turn 10 of 7
 - stops what is said

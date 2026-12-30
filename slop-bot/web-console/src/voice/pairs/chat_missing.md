@@ -16,6 +16,7 @@
 ## says “Send it”
 ## says “Send”, too short to be sure of
 ## says “Send”, unclear but sure enough for an answer
+## says “Yes”, unclear but sure enough for an answer
 ## says “Send”, too unclear
 ## says “Help”, too short to be sure of
 ## says “What are we stuck on?”
