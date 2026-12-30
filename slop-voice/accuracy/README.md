@@ -230,8 +230,8 @@ until that hint is changed for it.
 
 `parakeet-ultra` can be [chosen beside turbo](../README.md#parakeet-a-further-choice). On
 28 December 2026 it was given every test here that needs a transcriber, through its own
-adapter, and turbo was given them again beside it. **It passes all but two,** so
-`listen-gpu` keeps turbo.
+adapter, and turbo was given them again beside it. **It passes all but one,** [an early
+"stop"](#what-comes-before-a-short-sound), so `listen-gpu` keeps turbo.
 
 |  | `parakeet-ultra` | `whisper-large-v3-turbo` |
 | --- | --- | --- |
@@ -244,24 +244,19 @@ adapter, and turbo was given them again beside it. **It passes all but two,** so
 | "stop" with others talking | 81 | 98 |
 | "up", "down", "left" and "off" sent, of 400 | 2 | 2 |
 | short commands of two words or more sent, of 204 | 203 | 203 |
-| "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 86 to 97 | 93 to 99 |
-| the same, at -35 dB | 76 | 92 |
-| echoes taken for an order there, nine sets | **0** | 11 |
-| an early "stop", 1 to 2.5 s into a reply that says it later on, target 88 of 100 | 89, 88, **82, missed**, 91 | 96 to 99 |
-| in one that starts with it, 1 to 2.5 s in, target 25 of 100 | 44, 66, 72, 78 | 49, 41, 87, 96 |
+| "stop" over a reply, at -13 to -30 dB, target 80 of 100 | 91 to 97 | 93 to 99 |
+| the same, at -35 dB | 75 | 92 |
+| echoes taken for an order there, nine sets | 2 | 11 |
+| an early "stop", 1 to 2.5 s into a reply that says it later on, target 88 of 100 | **83, 79**, 90, **86, missed** | 96 to 99 |
+| in one that starts with it, 1 to 2.5 s in, target 25 of 100 | 65, 66, 85, 85 | 49, 41, 87, 96 |
 | echoes taken for an order there, 80 replies | 0 | 0 |
-| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | **79, 74, missed** | 95, 98 |
+| over a reply's own "stop", 1.5 and 2 s in, target 80 of 100 | 81, 89 | 95, 98 |
 | echoes that ended a reply there, of 576 | 0 | 20 |
 
 The rows about "stop" over a reply are of 29 December 2026, with the scale for
-[a word said alone](#a-word-said-alone). Without it 72 to 83 of 100 ended the reply that
-says it later on, 14 the one that starts with it at 1 s, and 70 and 67 a reply's own "stop".
-
-What still misses isn't sureness but the word: Parakeet knows many languages, and
-writes "стоп", "sta" or nothing for a clipped "stop", though it is told that the language is
-English. The less there is before the word, the better it does. Of 200 other people's
-"stop", given to it with 1 s of silence before, it wrote 151 down as an order, and with
-0.3 s 173. Over a reply it gets about 1.3 s.
+[a word said alone](#a-word-said-alone) and [less of what comes before the
+word](#what-comes-before-a-short-sound). Parakeet's are of 150 people. Turbo's are of 100,
+from before `fetch.py` got 50 more, so a few in 100 between them mean little.
 
 The hint for short orders goes to it as names to expect do, which only makes it
 favour a word that it has begun to hear. With it 0 to 2 more of 100 people's "stop" were
@@ -383,6 +378,33 @@ Written down as an order but less sure were "up", "left" and "down" once each, w
 
 The sound begins where the detector hears speech, which is after the hiss of "stop". Without
 a lead that is cut off.
+
+The tests' own 150 people, on the same day. How many ended the reply at the first try, or at
+either for the one that starts with it:
+
+|  | all of what came before | 0.4 s | target |
+| --- | --- | --- | --- |
+| a reply's own "stop", 1.5 s in | 105 | 122 | 120 |
+| 2 s in | 113 | 134 | 120 |
+| a reply that says it later on, 1 s in | 129 | 125, missed | 132 |
+| 1.5 s in | 120 | 119, missed | 132 |
+| 2 s in | 113 | 135 | 132 |
+| 2.5 s in | 125 | 129, missed | 132 |
+| one that starts with it, 1 s in | 57 | 97 | 38 |
+| 1.5 s in | 80 | 99 | 38 |
+| 2 s in | 108 | 127 | 38 |
+| 2.5 s in | 103 | 127 | 38 |
+| "stop" over a reply, -13 to -30 dB | 136 to 146 | 136 to 146 | 120 |
+| the same, at -35 dB | 113 | 113 | |
+
+Two echoes in patches were taken for "stop" over a reply that doesn't say it, of 1751
+sounds, and none with all of the audio. The test allows 13, and turbo had 11. No other echo
+was taken for one.
+
+What an early "stop" still misses isn't silence. Of 200 of the other people's, said 1 to 2 s
+into a recording, 18 to 24 were written down as something else, in no pattern: "sta" 3 to 5
+times, "стоп" 1 to 4, "tab", "esto", "start". Another 5 to 9 were never noticed as a sound.
+With all of the audio 23 to 28 were something else.
 
 ### Words with an unsounded r
 
