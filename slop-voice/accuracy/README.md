@@ -343,6 +343,46 @@ ended the reply at the first try, and how many more at the second:
 
 Parakeet writes these people's "stop" down less often than that of the tests' own.
 
+With [less of what comes before](#what-comes-before-a-short-sound) Parakeet is surer, so a
+stricter scale was tried again on the same people, with 0.4 s before the sound:
+
+|  | 0.25 and 0.5 | 0.35 and 0.65 |
+| --- | --- | --- |
+| a reply that says it later on, at 1 s | 76 + 0 | 74 + 0 |
+| at 2.5 s | 76 + 0 | 74 + 0 |
+| one that starts with it, at 1 s | 13 + 42 | 13 + 35 |
+| at 1.5 s | 19 + 40 | 19 + 34 |
+| echoes that ended a reply, of 272 | 0 | 0 |
+
+So it stays as it is: the stricter one only loses people.
+
+### What comes before a short sound
+
+A short sound over a reply is written down with about 1.3 s from before it. Parakeet knows
+many languages, and the more there is before a clipped word, the more often it writes it down
+in another one. So it gets no more than 0.4 s (`leads` in `internal/transcribecpp/lead.go`).
+Whisper gets all of it, as before.
+
+`TestSurenessOfAnOrder` chose that on 29 December 2026, on the 300 other people. How many of
+their "stop"s were written down as an order and at least 0.25 sure:
+
+| before the sound | -16 dB | -20 dB | -30 dB | "up", "off", "go", "down" and "left", of 1500 | echoes of other words, of 2867 |
+| --- | --- | --- | --- | --- | --- |
+| all | 180 | 141 | 124 | 0 | 0 |
+| 0.7 s | 197 | 173 | 166 | 0 | 0 |
+| 0.5 s | 218 | 204 | 216 | 0 | 0 |
+| **0.4 s** | **227** | **213** | **224** | 0 | 0 |
+| 0.3 s | 221 | 206 | 225 | 0 | 0 |
+| 0.2 s | 224 | 205 | 226 | 0 | 0 |
+| 0.1 s | 222 | 202 | 210 | 0 | 0 |
+| none | 199 | 182 | 150 | 0 | 0 |
+
+Written down as an order but less sure were "up", "left" and "down" once each, with 0.4 s,
+0.5 s and none, and two echoes with 0.2 s.
+
+The sound begins where the detector hears speech, which is after the hiss of "stop". Without
+a lead that is cut off.
+
 ### Words with an unsounded r
 
 An Australian doesn't sound the r in "Mars" or "market", but does in "very", and in
@@ -580,7 +620,25 @@ whether "send" is on the button.
 **It still works less than half of the time with Parakeet:** 69 of 168, as it writes down only
 73 as "send". The rest are "sender", "sand", "sando", "ascend" and the like, and now and then
 another language's "sen då". With turbo 75 of 146 count. These are a synthesiser's voices, some
-of which do add a vowel at the end, and people may fare better. "Yes" is not judged here.
+of which do add a vowel at the end, and people may fare better.
+
+Less silence before the word [helps with "stop"](#what-comes-before-a-short-sound), but hardly
+here. The 28 voices said "Send" at four speeds, straight to Parakeet with 0.5 s of silence
+after it. Written down as "send", of 112:
+
+| silence before | 1 s | 0.6 s | 0.4 s | 0.2 s | 0.1 s | none |
+| --- | --- | --- | --- | --- | --- | --- |
+|  | 32 | 33 | 37 | 39 | 38 | 52 |
+
+Only with none is it more, and still less than half. An utterance's start isn't known well
+enough to cut it there: "stop" is heard less often that way. So Parakeet gets what comes before
+an utterance as before.
+
+### An unsure "yes"
+
+A lone "yes" had to be 0.8 sure too. `TestAccuracyOfAYes` has people say it alone and in the
+middle of a sentence, and "yet", "yellow", "yesterday", "yeah", "send", "no", "stop" and the like.
+YESTABLE
 
 ### "Cancel" and "second"
 

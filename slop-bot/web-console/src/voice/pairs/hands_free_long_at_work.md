@@ -88,6 +88,12 @@
 - held: “Send.”
 - speaking: none
 
+## says “Yes”, unclear but sure enough for an answer
+
+- stops what is said
+- says: “You said: Yes. Is that right?”
+- question: doubts “Yes.”
+
 ## says “Help”, too short to be sure of
 
 - stops what is said

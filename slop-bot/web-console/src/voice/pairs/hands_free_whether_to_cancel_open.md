@@ -1,6 +1,7 @@
 # hands-free, whether to cancel, open
 
 ## says “Yes”
+## says “Yes”, unclear but sure enough for an answer
 
 - cancels turn 10 of 7
 - says: “The turn was cancelled.”

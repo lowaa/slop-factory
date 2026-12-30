@@ -2,6 +2,7 @@
 
 ## says “Yes”
 ## says “Send that”
+## says “Yes”, unclear but sure enough for an answer
 ## taps yes
 ## taps Send on what is held
 

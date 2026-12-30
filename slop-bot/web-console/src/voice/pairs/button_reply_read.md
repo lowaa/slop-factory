@@ -115,6 +115,14 @@
 - question: doubts “Send.”
 - reading: none
 
+## says “Yes”, unclear but sure enough for an answer
+
+- stops what is said
+- ends what is heard
+- says: “You said: Yes. Is that right?”
+- question: doubts “Yes.”
+- reading: none
+
 ## says “Help”, too short to be sure of
 
 - stops what is said

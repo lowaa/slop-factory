@@ -285,7 +285,7 @@ func TestWhatCameBeforeAShortSound(t *testing.T) {
 		before time.Duration
 		left   int // bytes of what came before
 	}{
-		"Parakeet":                          {"on the cpu", time.Second, second * 3 / 10},
+		"Parakeet":                          {"on the cpu", time.Second, second * 4 / 10},
 		"Parakeet, with less than its lead": {"on the cpu", 100 * time.Millisecond, second},
 		"Parakeet, of an utterance":         {"on the cpu", 0, second},
 		"a Parakeet it hasn't met":          {"another parakeet", time.Second, second},

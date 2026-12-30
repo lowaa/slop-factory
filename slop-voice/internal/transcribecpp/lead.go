@@ -12,7 +12,7 @@ type lead time.Duration
 // leads are by the variant of Parakeet. It knows many languages, and the more there is
 // before a clipped word, the more often it writes it down in another one.
 // accuracy/README.md says how each was chosen.
-var leads = map[string]lead{"tdt-0.6b-ultra": lead(300 * time.Millisecond)}
+var leads = map[string]lead{"tdt-0.6b-ultra": lead(400 * time.Millisecond)}
 
 func leadOf(arch, variant string) lead {
 	if arch != parakeet {

@@ -73,6 +73,13 @@
 - held: “Send.”
 - transcribing: none
 
+## says “Yes”, unclear but sure enough for an answer
+
+- says: “You said: Yes. Is that right?”
+- question: doubts “Yes.”
+- transcribing: none
+- speaking: yes
+
 ## says “Help”, too short to be sure of
 
 - held: “Help.”

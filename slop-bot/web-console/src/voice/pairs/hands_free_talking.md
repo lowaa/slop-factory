@@ -73,6 +73,13 @@
 - hands-free: on
 - held: “Send.”
 
+## says “Yes”, unclear but sure enough for an answer
+
+- says: “You said: Yes. Is that right?”
+- hands-free: on
+- question: doubts “Yes.”
+- speaking: yes
+
 ## says “Help”, too short to be sure of
 
 - hands-free: on

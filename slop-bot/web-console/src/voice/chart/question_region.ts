@@ -143,10 +143,12 @@ export function isOwnButton(context: Asked, text: string) {
   return !!open && (!!pressed(buttonsOf(open), text) || isDropping(text));
 }
 
-// isOwnYes reports whether words are all that is on the button that agrees to it.
+// isOwnYes reports whether words are "yes" alone, or all that is on the button that
+// agrees to it. If no button does, neither agrees to anything.
 export function isOwnYes(context: Asked, text: string) {
   const open = openIn(context);
-  return !!open && isLabel(buttonsOf(open).yes, text);
+  const label = open && buttonsOf(open).yes;
+  return !!label && (isLabel(label, text) || isLabel("Yes", text));
 }
 
 // Whoever isn't looking has to hear each time that they weren't understood. A

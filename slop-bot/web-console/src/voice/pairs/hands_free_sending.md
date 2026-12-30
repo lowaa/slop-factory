@@ -9,6 +9,7 @@
 ## says “Delete that”
 ## says “Send that”
 ## says “Send it”
+## says “Yes”, unclear but sure enough for an answer
 ## says “What are we stuck on?”
 ## says “The second one”
 ## says “More detail”
