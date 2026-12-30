@@ -105,17 +105,21 @@ func TestAccuracyOfAYes(t *testing.T) {
 	var all []lone
 	dir := os.Getenv("SLOP_VOICE_ACCURACY")
 	t.Run("of", func(t *testing.T) {
-		for set, dirs := range map[string][]string{"choosing": {"agreeing/choosing", "alone/choosing"}, "judging": {"agreeing/judging", "alone/judging", "words"}} {
+		for set, dirs := range map[string][]string{"choosing": {"others", "agreeing/choosing", "alone/choosing"}, "judging": {"agreeing/judging", "alone/judging", "words"}} {
 			for _, from := range dirs {
 				words, err := filepath.Glob(filepath.Join(dir, from, "*"))
 				require.NoError(t, err)
-				require.NotEmpty(t, words)
+				if len(words) == 0 && from == "others" {
+					t.Log("without the people that accuracy/fetch.py --others gets")
+				} else {
+					require.NotEmpty(t, words)
+				}
 				for _, word := range words {
 					said := filepath.Base(word)
 					t.Run(from+" "+said, func(t *testing.T) {
 						files, err := filepath.Glob(filepath.Join(word, "*.wav"))
 						require.NoError(t, err)
-						if from == "words" && said == "yes" {
+						if (from == "words" || from == "others") && said == "yes" {
 							said = answer
 						}
 						for _, file := range files {

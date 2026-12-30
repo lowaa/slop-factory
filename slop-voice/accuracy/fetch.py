@@ -47,7 +47,7 @@ WORDS_SHA256 = "cc2a00c1147c2254e9be3fa0f779d8c17421dc349b86366567a8edfa9acd51df
 # All of it, by some 2,600 people. testing_list.txt has the recordings of the test set.
 ALL_WORDS = "https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz"
 ALL_WORDS_SHA256 = "af14739ee7dc311471de98f5f9d2c9191b18aedfe957f4a6ff791c709868ff58"
-OTHERS = ("stop", "up", "off", "go", "down", "left")
+OTHERS = ("stop", "yes", "up", "off", "go", "down", "left")
 OTHER_PEOPLE_EACH = 300
 # Of each word there are about 400, by some 150 people: one of each person's.
 PEOPLE_EACH = 150

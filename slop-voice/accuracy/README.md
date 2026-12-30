@@ -24,7 +24,7 @@ know either) and the rest, by the words `names.json` tags in each sentence.
 `uv run --script accuracy/test_score.py` tests it.
 
 To choose how sure a model has to be of an order, use other people than the tests above
-do, or they judge themselves. `--others` gets 300 for each of six words (2.4 GB to
+do, or they judge themselves. `--others` gets 300 for each of seven words (2.4 GB to
 download):
 
 ```sh
@@ -69,6 +69,7 @@ SLOP_VOICE_ACCURACY=/tmp/clips SLOP_VOICE_ACCURACY_MODEL=<its name there> \
 | short commands | 12 of Kokoro's voices say thirteen commands, and "Thank you" | that all of two words or more are sent, none of them as "Stop", and "Thank you" isn't |
 | a voice further away | 14 people, each with someone 10 to 25 dB quieter, in turns with them and all through | nothing: `distance.ts` then counts whom the page holds back |
 | an answer | 28 of Kokoro's voices say "Send", at four speeds, and people say it and what sounds like it in the middle of a sentence | that 35% of the answers count, and at most 2% of all that isn't "send" does |
+| a "yes" | 150 people say "yes", others say it in the middle of a sentence, and so do people "yet", "yellow", "no" and other words | that 80% of those said alone count with Parakeet and 30% with any other model, and at most 1% of the other words do |
 | phrases | `phrases.txt`, commands with fillers, corrections and names | what is heard, and what the user would be asked about |
 
 ## What it scored
@@ -638,6 +639,32 @@ an utterance as before.
 
 A lone "yes" had to be 0.8 sure too. `TestAccuracyOfAYes` has people say it alone and in the
 middle of a sentence, and "yet", "yellow", "yesterday", "yeah", "send", "no", "stop" and the like.
+On 29 December 2026, written down as "yes", and at least so sure:
+
+| to choose by | any | 0.1 | 0.25 | 0.5 | 0.8 |
+| --- | --- | --- | --- | --- | --- |
+| said alone, by 300 other people: Parakeet | 273 | 273 | **272** | 268 | 150 |
+| cut out of a sentence, of 150 | 139 | 139 | 139 | 133 | 61 |
+| not "yes", of 1071 | 1 | 1 | **0** | 0 | 0 |
+| said alone: turbo | 277 | 277 | 275 | 269 | **98** |
+| cut out of a sentence | 145 | 145 | 145 | 142 | 51 |
+| not "yes" | 3 | 3 | 3 | 3 | **1** |
+
+| to judge by | any | 0.1 | 0.25 | 0.5 | 0.8 |
+| --- | --- | --- | --- | --- | --- |
+| said alone, by 150 people: Parakeet | 138 | 138 | **137** | 134 | 70 |
+| cut out of a sentence, of 300 | 273 | 273 | 267 | 252 | 78 |
+| not "yes", of 2336 | 4 | 4 | **3** | 2 | 0 |
+| said alone: turbo | 142 | 141 | 139 | 136 | **54** |
+| cut out of a sentence | 287 | 287 | 285 | 278 | 93 |
+| not "yes" | 5 | 5 | 5 | 2 | **0** |
+
+So with 0.8 about half of the answers were refused. The 0.25 that is enough for "send" is
+enough for "yes" too, and nine in ten count. All that was taken for it then was "yet", 3 times
+of 80. The page does this for "yes" alone, not for "yeah" or "yes please".
+
+Turbo is 0.8 sure even less often, a third of the time. It has no scale of its own, so
+that stays as it was.
 
 ### "Cancel" and "second"
 
