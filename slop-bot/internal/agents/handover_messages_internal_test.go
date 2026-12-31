@@ -2,6 +2,8 @@ package agents
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +12,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/control"
 	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 	"github.com/lowaa/slop-factory/ticketing/tickets"
 )
 
@@ -217,4 +220,59 @@ func TestReviveEndedQueuesASystemNoticeOnce(t *testing.T) {
 	assert.Equal(t, state.KindSystem, pending[0].Kind)
 	assert.True(t, pending[0].FollowsTicket)
 	assert.Equal(t, n.msg, pending[0].Body)
+}
+
+// A successor recorded between the read of the ticket's last agent and the
+// queueing of a message for it has taken over the messages already: the
+// late one goes on to it.
+func TestReviveEndedFollowsASuccessorRecordedMeanwhile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		notice         bool
+		state, endedAt string
+		movedTo        string // the successor's own revival
+	}{
+		{name: "a comment, to a live one", state: "working", endedAt: "NULL"},
+		{name: "a notice, to a live one", notice: true, state: "working", endedAt: "NULL"},
+		{name: "a comment, to one that ended too", state: "done", endedAt: "9999999999999", movedTo: "codex"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), "state.db")
+			a := storedAgentAt(t, path)
+			m := a.mgr()
+			st := m.opts.State
+			_, err := st.Agents.SetState(ctx, &state.Transition{Agent: a.id, To: state.StateDone, Reason: "test"})
+			require.NoError(t, err)
+			// The queueing itself lets the successor in, at the one moment
+			// that loses the message.
+			require.NoError(t, sqlitex.WriteFile(ctx, path, func(ctx context.Context, q sqlitex.Q) error {
+				_, err := q.NewRaw(fmt.Sprintf(`CREATE TRIGGER successor BEFORE INSERT ON messages WHEN NEW.recipient = '%s' BEGIN
+					INSERT INTO agents (id, ticket_id, harness, driver, pool, state, state_since, token_hash, created_at, ended_at)
+					VALUES ('a2', '%s', 'codex', 'test', 'normal', '%s', 0, '%s', 9999999999999, %s);
+					END`, state.AgentParty(a.id), a.ticket, tc.state, control.HashToken("token-a2"), tc.endedAt)).Exec(ctx)
+				return err
+			}))
+
+			require.NoError(t, m.reviveEnded(ctx, ownerNote{
+				from: ident.UserPrincipal(), ticket: &tickets.Ticket{ID: a.ticket}, role: "dev", notice: tc.notice, msg: "look at this",
+			}))
+
+			left, err := st.Messages.Pending(ctx, state.AgentParty(a.id))
+			require.NoError(t, err)
+			assert.Empty(t, left, "nothing stays with the agent that ended first")
+			got, err := st.Messages.Pending(ctx, state.AgentParty("a2"))
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, "look at this", got[0].Body)
+			first, err := st.Agents.Get(ctx, a.id)
+			require.NoError(t, err)
+			assert.Empty(t, first.MovedTo.Harness, "its successor is there already")
+			next, err := st.Agents.Get(ctx, "a2")
+			require.NoError(t, err)
+			assert.Equal(t, tc.movedTo, next.MovedTo.Harness)
+		})
+	}
 }

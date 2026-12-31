@@ -71,6 +71,11 @@ func Open(ctx context.Context, o *Options) (*Store, error) {
 
 func (s *Store) Close() error { return errors.Join(s.db.Close(), s.objects.Close()) }
 
+// UseTicketStore is state.UseTicketStore for artifacts.db.
+func (s *Store) UseTicketStore(ctx context.Context, store string) error {
+	return state.UseTicketStore(ctx, s.db, store)
+}
+
 type Upload struct {
 	Title, Repo string
 	Size        int64

@@ -89,6 +89,8 @@ type State struct {
 	CheckNotices     *CheckNotices
 	Pruner           *Pruner
 
+	// tickets is the database, whoever opened it (UseTicketStore).
+	tickets *sqlitex.DB
 	// db is set only when State opened it, and so owns it.
 	db *sqlitex.DB
 }
@@ -114,6 +116,7 @@ func New(db *sqlitex.DB, clk clock.Clock) *State {
 	events := newEvents(db, clk)
 	messages := &Messages{db: db, clock: clk}
 	return &State{
+		tickets:          db,
 		Receipts:         &TicketReceipts{db: db},
 		Writes:           &TicketWrites{db: db, clock: clk},
 		Agents:           &Agents{db: db, clock: clk, events: events},

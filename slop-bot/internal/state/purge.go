@@ -174,7 +174,7 @@ var purgeSelects = []string{
 }
 
 var purgeRetires = []string{
-	"INSERT OR IGNORE INTO retired_tickets SELECT id FROM purged",
+	retireFrom + "purged",
 	"INSERT INTO retired_agents SELECT id FROM purged_agents",
 	"INSERT INTO retired_requests SELECT request_id FROM purged_decisions",
 	"INSERT INTO retired_requests SELECT request_id FROM message_receipts WHERE message_id IN purged_messages",

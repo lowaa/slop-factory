@@ -286,6 +286,9 @@ func (d *Daemon) open(ctx context.Context) error {
 	if err := d.openRetention(ctx); err != nil {
 		return err
 	}
+	if err := d.useTicketStore(ctx); err != nil {
+		return err
+	}
 	if d.backend.User != "" {
 		d.user = d.backend.User
 	}
@@ -356,6 +359,24 @@ func (d *Daemon) openRetention(ctx context.Context) error {
 		return err
 	}
 	d.web.Retention.Service = d.cleanup
+	return nil
+}
+
+// useTicketStore has each database that refuses rows of retired tickets go by
+// the ones of the ticket store now in use. It follows openRetention, which
+// may have a purge of the store used before to finish.
+func (d *Daemon) useTicketStore(ctx context.Context) error {
+	dbs := []interface {
+		UseTicketStore(ctx context.Context, store string) error
+	}{d.state, d.artifacts}
+	if d.history != nil {
+		dbs = append(dbs, d.history)
+	}
+	for _, db := range dbs {
+		if err := db.UseTicketStore(ctx, d.backend.Store); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

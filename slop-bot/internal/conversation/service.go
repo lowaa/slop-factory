@@ -12,6 +12,7 @@ import (
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
 )
@@ -43,6 +44,11 @@ func Open(ctx context.Context, p *paths.Paths, clk clock.Clock, log *slog.Logger
 }
 
 func (s *Service) Close() error { return s.db.Close() }
+
+// UseTicketStore is state.UseTicketStore for conversations.db.
+func (s *Service) UseTicketStore(ctx context.Context, store string) error {
+	return state.UseTicketStore(ctx, s.db, store)
+}
 
 type Scope struct {
 	Kind   string

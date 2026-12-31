@@ -79,8 +79,7 @@ func (b *batch) retire(ctx context.Context, q sqlitex.Q) error {
 	if _, err := q.NewRaw("INSERT OR IGNORE INTO retired_files SELECT value FROM json_each(?)", ids(b.Objects)).Exec(ctx); err != nil {
 		return err
 	}
-	_, err := q.NewRaw("INSERT OR IGNORE INTO retired_tickets SELECT id FROM targets").Exec(ctx)
-	return err
+	return state.RetireTickets(ctx, q, "targets")
 }
 
 func (b *batch) removeState(ctx context.Context, q sqlitex.Q, dir string, noShareSync bool) error {
@@ -119,8 +118,10 @@ func (b *batch) finish(ctx context.Context, db *stores) error {
 	if _, err := db.media.NewRaw("CREATE TEMP TABLE files AS SELECT value AS id FROM json_each(?)", ids(b.Objects)).Exec(ctx); err != nil {
 		return err
 	}
+	if err := state.RetireTickets(ctx, db.media, "targets"); err != nil {
+		return err
+	}
 	return statements(ctx, db.media,
-		"INSERT OR IGNORE INTO retired_tickets SELECT id FROM targets",
 		"DELETE FROM revisions WHERE id IN files",
 		"DELETE FROM attachments WHERE id IN files",
 		"UPDATE objects SET sha256=NULL WHERE id IN files",
