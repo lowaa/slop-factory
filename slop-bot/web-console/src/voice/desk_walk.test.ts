@@ -16,16 +16,27 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+let walked = 0;
+let interruptions = 0;
+
 it.each(seeds)("walk %i comes to nothing that must never be", async seed => {
   const walk = new VoiceWalk(seed);
   try {
     await walk.begin();
     for (let i = 0; i < STEPS; i++) await walk.step(); // oxlint-disable-line no-await-in-loop -- one after another
     await walk.end();
+    walked++;
+    interruptions += walk.interruptions;
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${walk.log.slice(-60).join("\n")}`, { cause: error });
   } finally {
     walk.bench.desk.leave();
     if (dir) await expect(walk.log.join("\n") + "\n").toMatchFileSnapshot(`${dir}/walk_${seed}.txt`);
   }
+});
+
+// Or no walk would find what goes wrong around one.
+it("talks over what is said in some of them", ({ skip }) => {
+  skip(walked < seeds.length, "it takes all walks");
+  expect(interruptions).toBeGreaterThan(seeds.length);
 });

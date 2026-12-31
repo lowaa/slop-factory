@@ -81,6 +81,8 @@ func serve(dir string) {
 		if err != nil || !loaded.Load() {
 			os.Exit(3)
 		}
+		fields, _ := json.Marshal(r.MultipartForm.Value)
+		_ = os.WriteFile(filepath.Join(dir, "asked"), fields, 0o600)
 		wav, _ := io.ReadAll(f)
 		switch pcm := string(wav[44:]); pcm {
 		case "crash!":
@@ -213,6 +215,12 @@ func TestTranscribe(t *testing.T) {
 		words[w.Text.Reveal()] = w.Confidence
 	}
 	assert.Equal(t, map[string]float64{"Merge": 0.9, "ticket": 0.8, "#234,": 0.6, "don't": 0.5}, words)
+
+	raw, err := os.ReadFile(filepath.Join(r.dir, "asked"))
+	require.NoError(t, err)
+	var asked map[string][]string
+	require.NoError(t, json.Unmarshal(raw, &asked))
+	assert.Equal(t, []string{"true"}, asked["no_language_probabilities"], "they take as long again as the words")
 
 	env, args := r.started(t)
 	assert.NotContains(t, strings.Join(env, " "), "ours")

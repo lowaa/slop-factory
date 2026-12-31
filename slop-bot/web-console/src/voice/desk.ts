@@ -1,5 +1,5 @@
 import type { KeyValueStore } from "@slop-factory/storage";
-import type { MicrophoneOptions, MicrophoneProblem, Player, Readiness, ReadinessWatch, TalkState, VoiceTransport } from "@slop-factory/voice";
+import type { MicrophoneOptions, MicrophoneProblem, OpenMicrophone, Player, Readiness, ReadinessWatch, TalkState, VoiceTransport } from "@slop-factory/voice";
 import type { CommandQuestion } from "./command_question";
 import type { HeldWords } from "./held";
 import type { ChatName, Question } from "./outbox";
@@ -27,7 +27,7 @@ export interface DeskParts {
   storage: KeyValueStore;
   // A test's own.
   now?: () => Date;
-  openMicrophone?: (options: MicrophoneOptions) => Promise<{ release(): void }>;
+  openMicrophone?: (options: MicrophoneOptions) => Promise<OpenMicrophone>;
 }
 
 // A turn, by the chat it is in.

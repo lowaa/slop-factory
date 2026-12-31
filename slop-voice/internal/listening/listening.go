@@ -479,7 +479,7 @@ func (l *Listener) overhear(ctx context.Context, bar *Bar) {
 		l.leave(faint, "too quiet")
 	}
 	if bar.orderly(unlike) {
-		l.leave(unlike, "not speech")
+		l.leave(unlike, "not speech", "likely", hundredths(l.ear.unlike.reached))
 	}
 	if !bar.orderly(near) {
 		if near != nil && !bar.Closed && near.Speech < bar.Order {
@@ -557,12 +557,12 @@ func (l *Listener) noOrder(s *Sound, why string, more ...any) {
 
 // leave is noOrder for what wasn't even transcribed. A noisy room has no end of
 // it, so the log gets the first few of a reply, and a count.
-func (l *Listener) leave(s *Sound, why string) {
+func (l *Listener) leave(s *Sound, why string, more ...any) {
 	if l.left == nil {
 		l.left = map[string]int{}
 	}
 	if l.left[why]++; l.left[why] <= eachLogged {
-		l.noOrder(s, why)
+		l.noOrder(s, why, more...)
 	}
 }
 

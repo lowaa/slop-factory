@@ -55,6 +55,13 @@ class Bench {
   }
 }
 
+// later is a promise that the test keeps, all that hangs on it included.
+function later<T>() {
+  let keep!: (value: T) => void;
+  const promise = new Promise<T>(resolve => { keep = resolve; });
+  return { promise, resolve: async (value: T) => { keep(value); await promise; } };
+}
+
 let b: Bench;
 beforeEach(() => {
   vi.useFakeTimers();
@@ -107,6 +114,31 @@ describe("speaking to it", () => {
     await s.receive(transcript(1, "one"), transcript(2, "two"));
     expect(s.kinds()).toEqual(["input_audio", "end_of_input", "input_audio", "end_of_input"]);
     expect(b.events).toEqual([["transcript", 1, "one"], ["transcript", 2, "two"]]);
+  });
+
+  it("ends an utterance only after the last of its audio", async () => {
+    const s = await b.open();
+    const last = later<Int16Array[]>();
+    b.session.sendAudio(sound());
+    expect(b.session.endInput(last.promise)).toBe(1);
+    expect(s.kinds()).toEqual(["input_audio"]);
+    await last.resolve([sound(), sound(0), sound()]);
+    expect(s.kinds()).toEqual(["input_audio", "input_audio", "input_audio", "end_of_input"]);
+  });
+
+  it("ends an utterance without the last of its audio once the next begins", async () => {
+    const s = await b.open();
+    const last = later<Int16Array[]>();
+    b.session.sendAudio(sound());
+    b.session.endInput(last.promise);
+    b.session.sendAudio(sound());
+    expect(s.kinds()).toEqual(["input_audio", "end_of_input", "input_audio"]);
+    const next = later<Int16Array[]>();
+    expect(b.session.endInput(next.promise)).toBe(2);
+    await last.resolve([sound()]);
+    expect(s.kinds()).toEqual(["input_audio", "end_of_input", "input_audio"]);
+    await next.resolve([]);
+    expect(s.kinds()).toEqual(["input_audio", "end_of_input", "input_audio", "end_of_input"]);
   });
 
   it("sends nothing for an utterance with no audio", async () => {
@@ -283,6 +315,31 @@ describe("renewing", () => {
     expect(b.session.endInput()).toBe(2);
     await second.receive(transcript(1, "two"));
     expect(b.events).toEqual([["transcript", 1, "one"], ["renewed"], ["transcript", 2, "two"]]);
+  });
+
+  it("waits for the last of an utterance's audio", async () => {
+    const first = await b.open();
+    const last = later<Int16Array[]>();
+    b.session.sendAudio(sound());
+    b.session.endInput(last.promise);
+    const second = await b.renewing();
+    expect(b.events).toEqual([]);
+    await last.resolve([sound()]);
+    expect(b.events).toEqual([["renewed"]]);
+    expect(first.kinds()).toEqual(["input_audio", "input_audio", "end_of_input"]);
+    expect(second.kinds()).toEqual([]);
+  });
+
+  it("gives a new stream nothing of an utterance that was lost with the old one", async () => {
+    const first = await b.open();
+    const last = later<Int16Array[]>();
+    b.session.sendAudio(sound());
+    b.session.endInput(last.promise);
+    const second = await b.renewing();
+    await first.receive(new StreamError("lost", "gone"));
+    await last.resolve([sound()]);
+    expect(b.events).toEqual([["renewed"], ["input failed", 1, "disconnected"]]);
+    expect(second.kinds()).toEqual([]);
   });
 
   it("waits for the end of an utterance, and for its transcript on the old stream", async () => {

@@ -57,7 +57,9 @@ func (t *transcriber) Close() error { return errors.Join(t.Model.Close(), t.dir.
 
 // Transcribe implements provider.Transcriber.
 func (t *transcriber) Transcribe(ctx context.Context, r *provider.Recording) (said *provider.Transcription, err error) {
-	form := speechform.New(r, [2]string{"response_format", "verbose_json"}, [2]string{"temperature", "0"})
+	form := speechform.New(r, [2]string{"response_format", "verbose_json"}, [2]string{"temperature", "0"},
+		// Which nobody reads, and which cost encoding the audio a second time.
+		[2]string{"no_language_probabilities", "true"})
 	err = t.Use(ctx, func(ctx context.Context, s *server) error {
 		said, err = s.transcribe(ctx, form)
 		return err

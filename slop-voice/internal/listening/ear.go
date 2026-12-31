@@ -52,17 +52,20 @@ type burst struct {
 	voiced, quiet int
 	took          int // with the pauses, the one that ended it too
 	power         float64
-	done          *Sound // the last to have ended, until it is taken
-	lasted        int    // how much of the microphone's audio that took
+	likeliest     float64 // to be speech, of its frames
+	done          *Sound  // the last to have ended, until it is taken
+	lasted        int     // how much of the microphone's audio that took
+	reached       float64 // its likeliest
 }
 
-func (b *burst) frame(speech bool, energy float64, size int, f content.Format) {
+func (b *burst) frame(speech bool, likely, energy float64, size int, f content.Format) {
 	if speech || b.voiced > 0 {
 		b.took += size
 	}
 	if speech {
 		b.voiced += size
 		b.power += energy
+		b.likeliest = max(b.likeliest, likely)
 		b.quiet = 0
 		return
 	}
@@ -70,7 +73,7 @@ func (b *burst) frame(speech bool, energy float64, size int, f content.Format) {
 		return
 	}
 	if b.quiet += size; lasting(b.quiet, f) >= apart {
-		*b = burst{done: &Sound{Speech: lasting(b.voiced, f), Level: level(b.power, b.voiced)}, lasted: b.took}
+		*b = burst{done: &Sound{Speech: lasting(b.voiced, f), Level: level(b.power, b.voiced)}, lasted: b.took, reached: b.likeliest}
 	}
 }
 
@@ -206,9 +209,9 @@ func (e *ear) frame(likely float64, size int, bar *Bar) {
 		needed = max(needed-quieter, needed/2)
 	} else if bar != nil {
 		loud := level(e.energy, size) >= bar.Level
-		e.near.frame(likely >= needed && loud, e.energy, size, e.format)
-		e.faint.frame(likely >= needed && !loud, e.energy, size, e.format)
-		e.unlike.frame(likely < needed && loud, e.energy, size, e.format)
+		e.near.frame(likely >= needed && loud, likely, e.energy, size, e.format)
+		e.faint.frame(likely >= needed && !loud, likely, e.energy, size, e.format)
+		e.unlike.frame(likely < needed && loud, likely, e.energy, size, e.format)
 		needed, lasts = max(needed, bar.Threshold), max(lasts, bar.MinSpeech)
 		if bar.Closed || !loud {
 			likely = 0

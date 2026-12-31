@@ -86,6 +86,8 @@ export class VoiceSession {
   #spoken = 0;
   // Push-to-talk's button.
   #speaking: "no" | "yes" | "cut_short" = "no";
+  // The button was let go, and the last of what was said is still to be sent.
+  #lastOf: Link | undefined;
   // An open microphone, and the utterance the server hears in it.
   #open = false;
   #hearing: number | undefined;
@@ -125,6 +127,7 @@ export class VoiceSession {
       return;
     }
     if (this.#speaking === "no") {
+      this.#sendLast();
       this.#speaking = "yes";
       this.#utterances++;
       this.#holdUp();
@@ -133,8 +136,9 @@ export class VoiceSession {
   }
 
   // endInput says that the microphone is off: what was being said is
-  // transcribed. With push-to-talk it returns the utterance's number.
-  endInput(): number | undefined {
+  // transcribed. With push-to-talk it returns the utterance's number, and last is
+  // the end of it, if the microphone has yet to give that. It mustn't reject.
+  endInput(last?: Promise<Int16Array[]>): number | undefined {
     if (this.#open) {
       this.#close();
       this.#ending = this.#options.mode === "dictation" && this.#current !== undefined;
@@ -144,11 +148,23 @@ export class VoiceSession {
     const was = this.#speaking;
     this.#speaking = "no";
     if (was === "no" || !this.#current) return undefined;
-    // Of one cut short too: the server ignores the rest of it until this.
-    this.#current.sendInput({ kind: "end_of_input" });
     if (was === "yes") this.#awaited.set(this.#utterances, this.#current);
+    this.#lastOf = this.#current;
+    const utterance = this.#utterances;
+    if (last && was === "yes") void last.then(pieces => { if (utterance === this.#utterances) this.#sendLast(pieces); });
+    // Of one cut short too: the server ignores the rest of it until its end.
+    else this.#sendLast();
+    return was === "yes" ? utterance : undefined;
+  }
+
+  // sendLast ends the utterance whose button was let go, if that is still to be done.
+  #sendLast(pieces: Int16Array[] = []) {
+    const link = this.#lastOf;
+    this.#lastOf = undefined;
+    if (!link) return;
+    for (const samples of pieces) if (samples.length) link.sendInput({ kind: "input_audio", pcm: toBytes(samples) });
+    link.sendInput({ kind: "end_of_input" });
     this.#maybeSwitch();
-    return was === "yes" ? this.#utterances : undefined;
   }
 
   // discardInput says that the microphone is off, and drops what was being
@@ -242,7 +258,7 @@ export class VoiceSession {
   // safeToSwitch: a stream can't take over an utterance or a playback that
   // another has begun. The transcripts still to come are waited for apart.
   get #safeToSwitch() {
-    if (this.#speaking === "yes" || this.#hearing !== undefined || this.#ending || this.#playbacks.size > 0) return false;
+    if (this.#speaking === "yes" || this.#lastOf || this.#hearing !== undefined || this.#ending || this.#playbacks.size > 0) return false;
     // Moving discards what the server is hearing, which for a dictation would
     // take in the pieces it is still transcribing.
     return this.#options.mode !== "dictation" || this.#awaited.size === 0;
