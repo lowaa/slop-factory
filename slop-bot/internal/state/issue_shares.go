@@ -149,10 +149,11 @@ func (i *IssueShares) Delete(ctx context.Context, ticket ident.TicketID) error {
 	return nil
 }
 
-// DeletePurged forgets those of purged tickets.
+// DeletePurged forgets those of purged tickets, whichever store they were in:
+// a purge leaves no title (IssueShare.Purged).
 func (i *IssueShares) DeletePurged(ctx context.Context) error {
 	err := i.db.Write(ctx, func(ctx context.Context, tx *sqlitex.Tx) error {
-		return execRaw(ctx, tx, "DELETE FROM issue_shares WHERE ticket_id IN retired_tickets")
+		return execRaw(ctx, tx, "DELETE FROM issue_shares WHERE title = '' OR ticket_id IN retired_tickets")
 	})
 	if err != nil {
 		return fmt.Errorf("state: forgetting purged tickets' issues: %w", err)
