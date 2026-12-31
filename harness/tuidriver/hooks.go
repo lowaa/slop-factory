@@ -103,7 +103,11 @@ func (c *Conversation) takeHook(call *HookCall) *injection {
 			}
 			c.injecting[inj] = true
 		}
-		return c.hookEvents(call, inj != nil)
+		evs := c.hookEvents(call, inj != nil)
+		if inj != nil && c.turns.Running() {
+			c.turns.Feed()
+		}
+		return evs
 	})
 	return inj
 }

@@ -111,6 +111,8 @@ func (o *Options) normalised() (*Options, error) {
 	return &n, nil
 }
 
+var _ harness.TurnForgetter = (*Conversation)(nil)
+
 // Conversation is a TUI session.
 type Conversation struct {
 	opts   *Options
@@ -361,6 +363,23 @@ func (c *Conversation) InTurn() bool {
 	return c.turns.Running()
 }
 
+// ForgetTurn implements harness.TurnForgetter. A message still held for the
+// turn's end never reached the harness, so it doesn't keep the turn: it is
+// typed now, as at any turn's end. A screen that shows the harness busy
+// after all opens a turn again.
+func (c *Conversation) ForgetTurn() bool {
+	forgot := false
+	c.apply(func() []harness.Event {
+		if c.closing || !c.turns.Forget() {
+			return nil
+		}
+		forgot = true
+		c.afterTurn()
+		return []harness.Event{{Kind: harness.TurnEnded, Outcome: harness.TurnForgotten}}
+	})
+	return forgot
+}
+
 // abandon undoes a start that failed before its watchers ran.
 func (c *Conversation) abandon() {
 	c.unroute()
@@ -451,15 +470,9 @@ func (c *Conversation) turnEnded(outcome harness.TurnOutcome) []harness.Event {
 	if !ended {
 		return nil
 	}
-	// A tool call the harness never reported ending (one refused at its
-	// own prompt) ends with its turn.
-	c.toolOpen = false
-	c.endUnknownStretch()
+	c.afterTurn()
 	if outcome == "" {
 		outcome = harness.TurnCompleted
-	}
-	if len(c.pending) > 0 {
-		c.spawnFlush()
 	}
 	// A turn opened for a prompt that never started one ends quietly: a
 	// TurnEnded without its TurnStarted would mislead the core.
@@ -467,6 +480,18 @@ func (c *Conversation) turnEnded(outcome harness.TurnOutcome) []harness.Event {
 		return nil
 	}
 	return []harness.Event{{Kind: harness.TurnEnded, Outcome: outcome}}
+}
+
+// afterTurn clears what belonged to the turn that just ended, and sends on
+// what was held for its end.
+func (c *Conversation) afterTurn() {
+	// A tool call the harness never reported ending (one refused at its
+	// own prompt) ends with its turn.
+	c.toolOpen = false
+	c.endUnknownStretch()
+	if len(c.pending) > 0 {
+		c.spawnFlush()
+	}
 }
 
 func (c *Conversation) signalSubmitted() {

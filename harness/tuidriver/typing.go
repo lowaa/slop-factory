@@ -128,9 +128,9 @@ func (c *Conversation) typePointer(ctx context.Context, msgs []*harness.Message)
 	// The harness took the prompt, and its turn start may still be on the
 	// way: a graceful Stop landing in between would otherwise see no turn
 	// and quit over it. Unless that turn already started (and maybe ended)
-	// meanwhile.
-	if c.turns.Started() == started {
-		c.turns.Open()
+	// meanwhile. Either way the turn has the message (ForgetTurn).
+	if c.turns.Started() == started || c.turns.Running() {
+		c.turns.Feed()
 	}
 	c.mu.Unlock()
 	return true, nil
