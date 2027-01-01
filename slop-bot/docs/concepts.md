@@ -996,9 +996,10 @@ DELETE FROM workflow_tickets WHERE ticket_id IN retired_tickets;
 COMMIT;
 ```
 
-Don't do this on a host that purged tickets of its own and has since joined a
-[ticket server](slop_tickets.md): `retired_tickets` has only numbers, which
-the server's tickets may share.
+`retired_tickets` has the retired tickets of the store in use when slop-bot
+last started. On a host that purged tickets of its own and has since joined a
+[ticket server](slop_tickets.md) it is empty: the server's tickets may share
+their numbers, and none of them is retired.
 
 To consolidate overrides, set `retention.default` to the longest desired
 window (use `0s` to keep everything), then remove the individual keys.

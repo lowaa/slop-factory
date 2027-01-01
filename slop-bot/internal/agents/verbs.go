@@ -71,15 +71,16 @@ func (m *Manager) ReadyToMerge(ctx context.Context, p ident.Principal, pr string
 }
 
 // reviewLinks are what the ready-to-merge note links: the review checked
-// against the ticket, else its stored open reviews, else the URL as the
-// agent gave it (unchecked: its repos have no forge).
+// against the ticket, else its stored open reviews that are shown to be its
+// own, else the URL as the agent gave it (it couldn't be checked now). A
+// link stored before there was evidence may be another slop-bot's ticket's.
 func reviewLinks(checked *state.Review, stored []state.Review, given string) []string {
 	if checked != nil {
 		return []string{checked.URL}
 	}
 	var out []string
 	for _, r := range stored {
-		if r.State == string(forge.StateOpen) {
+		if r.Verified && r.State == string(forge.StateOpen) {
 			out = append(out, r.URL)
 		}
 	}
@@ -332,6 +333,8 @@ func (v *agentVerbs) readyToMerge(ctx context.Context, p ident.Principal, pr str
 	if _, err := v.tickets.Comment(ctx, p, r.ticket, note); err != nil {
 		return err
 	}
+	// A URL that couldn't be checked is safe to watch: each poll checks it
+	// again, and says nothing until it is shown to be the ticket's.
 	watch := links
 	// A declaration made again after a notice must not start an endless
 	// loop for a review the agent already knows is closed.

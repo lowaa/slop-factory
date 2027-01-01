@@ -260,3 +260,22 @@ func TestTicketRecordsCountWhatAPurgeDeletes(t *testing.T) {
 	f.purge(&state.TicketPurge{Tickets: []ident.TicketID{"1"}})
 	assert.Empty(t, count(), "a share left to be closed off isn't the ticket's any more")
 }
+
+// On another ticket store, the shares a purge left are still nobody's.
+func TestAPurgedTicketsShareIsForgottenFromAnotherStore(t *testing.T) {
+	t.Parallel()
+	f := newPurgeFixture(t)
+	f.populate(1)
+	f.purge(&state.TicketPurge{Tickets: []ident.TicketID{"1"}})
+	st := f.open()
+	require.NoError(t, st.UseTicketStore(t.Context(), state.GitHubTickets))
+	require.NoError(t, sqlitex.ReadFile(t.Context(), f.path, func(ctx context.Context, q sqlitex.Q) error {
+		rows, err := state.TicketRecords(ctx, q)
+		assert.Empty(t, rows, "it isn't a ticket's")
+		return err
+	}))
+	require.NoError(t, st.IssueShares.DeletePurged(t.Context()))
+	left, err := st.IssueShares.List(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}

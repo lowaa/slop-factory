@@ -14,7 +14,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/lowaa/go-server-kit/clock"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -316,4 +318,36 @@ func TestAStandInName(t *testing.T) {
 	require.NoError(t, f.Update(ctx, own.ID, &Change{Title: new("New chat")}))
 	require.ErrorIs(t, f.Update(ctx, own.ID, &Change{Title: new("Venus"), IfUnnamed: true}), ErrUnavailable)
 	assert.Equal(t, "New chat", f.get(own.ID).Title)
+}
+
+func TestATicketRetiredBeforeStoresWereNamedStaysSoInItsOwn(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	require.NoError(t, f.Close())
+	old := fstest.MapFS{}
+	entries, err := migrations.ReadDir(".")
+	require.NoError(t, err)
+	for _, e := range entries {
+		if e.Name() >= "00007" {
+			continue
+		}
+		b, err := migrations.ReadFile(e.Name())
+		require.NoError(t, err)
+		old[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	f.p = &paths.Paths{Data: paths.Dir{Path: t.TempDir()}}
+	db, err := sqlitex.Open(t.Context(), &sqlitex.Options{Path: f.p.ConversationsDB(), Logger: f.log, Migrations: old})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, db, "INSERT INTO retired_tickets (id) VALUES ('3')"))
+	require.NoError(t, db.Close())
+	f.open()
+	chat := func() error {
+		_, err := f.Create(t.Context(), &New{Scope: Scope{Kind: Ticket, Target: "3"}, Title: "t", Settings: Settings{Harness: "fake"}})
+		return err
+	}
+	require.ErrorContains(t, chat(), "ticket expired")
+	require.NoError(t, f.UseTicketStore(t.Context(), "s0000000001"))
+	require.ErrorContains(t, chat(), "ticket expired")
+	require.NoError(t, f.UseTicketStore(t.Context(), state.ServerTickets))
+	require.NoError(t, chat())
 }

@@ -7,7 +7,7 @@ require (
 	github.com/coder/websocket v1.8.15
 	github.com/lowaa/go-server-kit v0.14.0
 	github.com/lowaa/go-service-kit v0.2.0
-	github.com/lowaa/slop-factory/harness v0.0.0-20261228170810-2b99e8a60d93
+	github.com/lowaa/slop-factory/harness v0.0.0-20261231235130-db1826c06d3e
 	github.com/prometheus/client_golang v1.25.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1

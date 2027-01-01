@@ -435,27 +435,53 @@ func (m *Manager) reviveOverLive(ctx context.Context, live *state.Agent, n owner
 	return m.handoffRole(ctx, r, live, n.role)
 }
 
+// reviveEnded queues n for the ticket's last agent, which has ended, and has
+// the scheduler start its successor.
 func (m *Manager) reviveEnded(ctx context.Context, n ownerNote) error {
+	defer m.Kick()
 	latest, err := m.opts.State.Agents.LatestForTicket(ctx, n.ticket.ID)
-	if err == nil && latest != nil {
-		// Queue the owner's message before arming the revival, so a
-		// scheduler pass cannot start the successor without it.
-		if n.notice {
-			if _, err := m.enqueuePendingNoticeOnce(ctx, latest, latest.ID, n.msg); err != nil {
-				return err
-			}
-		} else if err := m.enqueuePendingTell(ctx, n.from, latest.ID, n.msg); err != nil {
+	if err != nil || latest == nil {
+		return nil
+	}
+	// Queue the owner's message before arming the revival, so a
+	// scheduler pass cannot start the successor without it.
+	if n.notice {
+		if _, err := m.enqueuePendingNoticeOnce(ctx, latest, latest.ID, n.msg); err != nil {
 			return err
 		}
-		if latest.EndedAt != nil {
-			dest := state.MoveTarget{Harness: latest.Harness, Model: latest.Model, Effort: latest.Effort}
-			if aErr := m.opts.State.Agents.ArmRevival(ctx, latest.ID, dest); aErr != nil {
-				return aErr
-			}
-		}
+	} else if err := m.enqueuePendingTell(ctx, n.from, latest.ID, n.msg); err != nil {
+		return err
 	}
-	m.Kick()
-	return nil
+	if latest, err = m.followSuccessors(ctx, latest); err != nil {
+		return err
+	}
+	if latest.EndedAt == nil {
+		m.notifyMessage(ctx, latest.ID, latest.Ticket, state.PartyOf(n.from), false)
+		return nil
+	}
+	dest := state.MoveTarget{Harness: latest.Harness, Model: latest.Model, Effort: latest.Effort}
+	return m.opts.State.Agents.ArmRevival(ctx, latest.ID, dest)
+}
+
+// followSuccessors moves what was just queued for a on to its ticket's last
+// agent, and returns that one. A successor takes over its predecessor's
+// messages once, after it is recorded: one recorded since a was read may
+// have done so before the message was queued. One recorded after this looks
+// has its take-over still to come.
+func (m *Manager) followSuccessors(ctx context.Context, a *state.Agent) (*state.Agent, error) {
+	for {
+		latest, err := m.opts.State.Agents.LatestForTicket(ctx, a.Ticket)
+		if err != nil {
+			return nil, err
+		}
+		if latest.ID == a.ID {
+			return latest, nil
+		}
+		if _, err := m.opts.State.Messages.Readdress(ctx, a.ID, latest.ID); err != nil {
+			return nil, err
+		}
+		a = latest
+	}
 }
 
 func poolForRole(role string) state.Pool {

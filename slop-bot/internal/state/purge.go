@@ -62,7 +62,7 @@ UNION ALL SELECT json_extract(position,'$.Ticket'), 'trigger', count(*) FROM cur
 UNION ALL SELECT recorded_by, 'debt', count(*) FROM debt WHERE recorded_by<>'' GROUP BY recorded_by
 UNION ALL SELECT paydown_ticket, 'debt', count(*) FROM debt WHERE paydown_ticket<>'' GROUP BY paydown_ticket
 UNION ALL SELECT closed_by_ticket, 'debt', count(*) FROM debt WHERE closed_by_ticket<>'' GROUP BY closed_by_ticket
-UNION ALL SELECT ticket_id, 'issue_shares', count(*) FROM issue_shares WHERE ticket_id NOT IN retired_tickets GROUP BY ticket_id`
+UNION ALL SELECT ticket_id, 'issue_shares', count(*) FROM issue_shares WHERE title<>'' AND ticket_id NOT IN retired_tickets GROUP BY ticket_id`
 
 // TicketRecords counts what state.db holds of each ticket, apart from its
 // messages, events and transcripts, which can be shared between tickets.
@@ -174,7 +174,7 @@ var purgeSelects = []string{
 }
 
 var purgeRetires = []string{
-	"INSERT OR IGNORE INTO retired_tickets SELECT id FROM purged",
+	retireFrom + "purged",
 	"INSERT INTO retired_agents SELECT id FROM purged_agents",
 	"INSERT INTO retired_requests SELECT request_id FROM purged_decisions",
 	"INSERT INTO retired_requests SELECT request_id FROM message_receipts WHERE message_id IN purged_messages",

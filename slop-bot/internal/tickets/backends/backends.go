@@ -17,6 +17,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/config"
 	"github.com/lowaa/slop-factory/slop-bot/internal/execx"
 	"github.com/lowaa/slop-factory/slop-bot/internal/paths"
+	"github.com/lowaa/slop-factory/slop-bot/internal/state"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/github"
 	"github.com/lowaa/slop-factory/slop-bot/internal/tickets/remote"
 	"github.com/lowaa/slop-factory/ticketing/ident"
@@ -50,6 +51,9 @@ type Backend struct {
 	// system, so a config that switches never resumes one feed from
 	// another's cursor.
 	CursorKey string
+	// Store is what this machine's records of retired tickets call the
+	// system's store (state.UseTicketStore).
+	Store string
 	// Pruner prunes the feed's log, when it is kept on this machine.
 	Pruner      FeedPruner
 	Completions Completions
@@ -112,7 +116,7 @@ func openLocal(ctx context.Context, o *Options) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Backend{System: sys, CursorKey: LocalCursorKey, Pruner: sys, Completions: sys, closer: sys}, nil
+	return &Backend{System: sys, CursorKey: LocalCursorKey, Store: string(sys.StoreID()), Pruner: sys, Completions: sys, closer: sys}, nil
 }
 
 // openSlopTickets opens the server's tickets, whether or not it is up. The
@@ -125,7 +129,7 @@ func openSlopTickets(_ context.Context, o *Options) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Backend{System: sys, CursorKey: config.TicketingSlopTickets, Completions: sys, closer: sys}, nil
+	return &Backend{System: sys, CursorKey: config.TicketingSlopTickets, Store: state.ServerTickets, Completions: sys, closer: sys}, nil
 }
 
 func openGitHub(ctx context.Context, o *Options) (*Backend, error) {
@@ -135,5 +139,5 @@ func openGitHub(ctx context.Context, o *Options) (*Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Backend{System: sys, User: sys.User(), CursorKey: "github.com", Pruner: sys, Completions: sys, closer: sys}, nil
+	return &Backend{System: sys, User: sys.User(), CursorKey: "github.com", Store: state.GitHubTickets, Pruner: sys, Completions: sys, closer: sys}, nil
 }

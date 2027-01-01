@@ -128,7 +128,8 @@ func TestReviewPollChecksAllLinkedReposAndRetriesAQueueFailure(t *testing.T) {
 	f := newFixture(t, "")
 	const lib = "https://github.com/example/lib/pull/45"
 	checks := &reviewChecks{
-		stored: []state.Review{{URL: watchedPR, Repo: "app", State: "open"}, {URL: lib, Repo: "lib", State: "open"}, {URL: "old", State: "merged"}},
+		stored: []state.Review{{URL: watchedPR, Repo: "app", State: "open", Verified: true}, {URL: lib, Repo: "lib", State: "open", Verified: true},
+			{URL: "old", State: "merged", Verified: true}, {URL: "unproven", Repo: "web", State: "open"}},
 		check: func(_ context.Context, _ ident.TicketID, url string) (*state.Review, error) {
 			return &state.Review{URL: url, State: "merged"}, nil
 		},
@@ -144,6 +145,7 @@ func TestReviewPollChecksAllLinkedReposAndRetriesAQueueFailure(t *testing.T) {
 	require.Contains(t, got, watchedPR+" is merged")
 	require.Contains(t, got, lib+" is merged")
 	require.NotContains(t, got, "old is merged")
+	require.NotContains(t, got, "unproven", "a link stored before there was evidence isn't watched")
 	f.turn(s, func() { require.NoError(t, f.mgr.ReadyToMerge(f.ctx(), p, lib)) })
 	f.await(agents.EventState, toState(state.StateWaitingMerge))
 	watches, err := f.state.Agents.WaitingReviews(f.ctx())

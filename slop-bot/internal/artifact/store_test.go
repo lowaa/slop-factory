@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +23,7 @@ import (
 	"github.com/lowaa/slop-factory/slop-bot/internal/state/statetest"
 	"github.com/lowaa/slop-factory/ticketing/ident"
 	"github.com/lowaa/slop-factory/ticketing/sqlitex"
+	"github.com/lowaa/slop-factory/ticketing/sqlitex/sqlitextest"
 )
 
 func fixture(t *testing.T) (*Options, ident.Principal) {
@@ -294,4 +296,34 @@ func TestATicketsAttachmentsGoWithIt(t *testing.T) {
 	require.NoError(t, err, "what was dropped no longer counts towards the quota")
 	_, err = s.AttachToTicket(ctx, user, "2", &Upload{Title: "a", Size: 3, Body: strings.NewReader("abc")})
 	require.ErrorIs(t, err, ErrQuota)
+}
+
+func TestATicketRetiredBeforeStoresWereNamedStaysSoInItsOwn(t *testing.T) {
+	t.Parallel()
+	o, _ := fixture(t)
+	old := fstest.MapFS{}
+	entries, err := migrations.ReadDir(".")
+	require.NoError(t, err)
+	for _, e := range entries {
+		if e.Name() >= "00005" {
+			continue
+		}
+		b, err := migrations.ReadFile(e.Name())
+		require.NoError(t, err)
+		old[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	db, err := sqlitex.Open(t.Context(), &sqlitex.Options{Path: o.Paths.ArtifactsDB(), Logger: o.Logger, Migrations: old})
+	require.NoError(t, err)
+	require.NoError(t, sqlitextest.Exec(t, db, "INSERT INTO retired_tickets (id) VALUES ('3')"))
+	require.NoError(t, db.Close())
+	s := openStore(t, o)
+	attach := func() error {
+		_, err := s.AttachToTicket(t.Context(), ident.UserPrincipal(), "3", &Upload{Title: "x", Size: 1, Body: strings.NewReader("x")})
+		return err
+	}
+	require.ErrorContains(t, attach(), "ticket expired")
+	require.NoError(t, s.UseTicketStore(t.Context(), "s0000000001"))
+	require.ErrorContains(t, attach(), "ticket expired")
+	require.NoError(t, s.UseTicketStore(t.Context(), state.ServerTickets))
+	require.NoError(t, attach())
 }

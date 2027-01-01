@@ -71,8 +71,8 @@ const (
 func TestReadyToMergeLinksTheReviews(t *testing.T) {
 	t.Parallel()
 	stored := []state.Review{
-		{Repo: "app", URL: openPR, Number: 34, State: "open"},
-		{Repo: "lib", URL: mergedPR, Number: 3, State: "merged"},
+		{Repo: "app", URL: openPR, Number: 34, State: "open", Verified: true},
+		{Repo: "lib", URL: mergedPR, Number: 3, State: "merged", Verified: true},
 	}
 	for _, tc := range []struct {
 		name    string
@@ -85,6 +85,15 @@ func TestReadyToMergeLinksTheReviews(t *testing.T) {
 		{
 			name: "the stored open ones, with no --pr", rv: &fakeReviews{stored: stored},
 			want: " " + openPR, calls: []string{"refresh " + "1"},
+		},
+		{
+			name: "none stored before there was evidence", rv: &fakeReviews{stored: []state.Review{{Repo: "app", URL: openPR, State: "open"}}},
+			want: "", calls: []string{"refresh 1"},
+		},
+		{
+			name: "--pr as given over one stored before there was evidence", pr: otherPR,
+			rv:   &fakeReviews{stored: []state.Review{{Repo: "app", URL: openPR, State: "open"}}},
+			want: " " + otherPR, calls: []string{"refresh 1", "check 1 " + otherPR},
 		},
 		{
 			name: "only the one --pr names, checked", pr: otherPR + "/files",

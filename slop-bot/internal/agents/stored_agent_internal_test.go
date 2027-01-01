@@ -19,7 +19,11 @@ import (
 // openState is a real state.db of the test's own.
 func openState(t *testing.T, clk clock.Clock) *state.State {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "state.db")
+	return openStateAt(t, clk, filepath.Join(t.TempDir(), "state.db"))
+}
+
+func openStateAt(t *testing.T, clk clock.Clock, path string) *state.State {
+	t.Helper()
 	sqlitextest.Seed(t, path, state.Migrations())
 	st, err := state.Open(context.Background(), &state.Options{Path: path, Logger: slog.New(slog.DiscardHandler), Clock: clk})
 	require.NoError(t, err)
@@ -32,9 +36,16 @@ func openState(t *testing.T, clk clock.Clock) *state.State {
 // status is published by hand, as working with a conversation up.
 func storedAgent(t *testing.T) *agent {
 	t.Helper()
+	return storedAgentAt(t, filepath.Join(t.TempDir(), "state.db"))
+}
+
+// storedAgentAt is storedAgent with its state.db at path, for a test that
+// changes the database under it.
+func storedAgentAt(t *testing.T, path string) *agent {
+	t.Helper()
 	ctx := context.Background()
 	clk := clock.NewFake(time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC))
-	st := openState(t, clk)
+	st := openStateAt(t, clk, path)
 	_, err := st.Agents.Create(ctx, &state.NewAgent{
 		ID: "a1", Ticket: "1", Harness: "claude-code", Driver: "test", Pool: state.PoolNormal,
 		State: state.StateWorking, Reason: "test", TokenHash: control.HashToken("token"),
