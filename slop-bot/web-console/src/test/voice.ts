@@ -187,7 +187,8 @@ export class VoiceBench {
         this.microphone = options;
         this.microphones++;
         this.microphonesOpened++;
-        return Promise.resolve({ release: () => { this.microphones--; } });
+        const release = () => { this.microphones--; };
+        return Promise.resolve({ release, finish: () => { release(); return Promise.resolve(); } });
       },
     };
     this.desk = new VoiceDesk({

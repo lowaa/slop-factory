@@ -44,6 +44,10 @@ function problemOf(err: unknown): MicrophoneProblem {
   }
 }
 
+// How long to wait for the last of the audio. It takes a few milliseconds,
+// unless the system has stopped the audio thread: then it never comes.
+const LAST_AUDIO_MS = 500;
+
 export type MicrophoneOptions = {
   // Given 16 kHz audio as it is captured, whether or not a stream is open.
   onAudio: (samples: Int16Array) => void;
@@ -60,6 +64,9 @@ export class Microphone {
   readonly #options: MicrophoneOptions;
   readonly #stream: MediaStream;
   readonly #context: AudioContext;
+  #capture: MessagePort | undefined;
+  // Called once there is no more to come from the audio thread.
+  #emptied = () => {};
 
   // Call it from the handler of a tap.
   static async open(options: MicrophoneOptions): Promise<Microphone> {
@@ -95,10 +102,12 @@ export class Microphone {
     await this.#context.audioWorklet.addModule(new URL("./capture_worklet.js?no-inline", import.meta.url));
     const capture = new AudioWorkletNode(this.#context, "slop-voice-capture", { numberOfOutputs: 0 });
     const resampler = new Resampler(this.#context.sampleRate, INPUT_RATE);
-    capture.port.addEventListener("message", ({ data }: MessageEvent<Float32Array>) => {
-      if (this.#stream.active) this.#options.onAudio(resampler.push(data));
+    capture.port.addEventListener("message", ({ data }: MessageEvent<Float32Array | null>) => {
+      if (!data) this.#emptied();
+      else if (this.#stream.active) this.#options.onAudio(resampler.push(data));
     });
     capture.port.start();
+    this.#capture = capture.port;
     this.#context.createMediaStreamSource(this.#stream).connect(capture);
     this.#stream.getAudioTracks()[0].addEventListener("ended", () => {
       this.release();
@@ -113,7 +122,24 @@ export class Microphone {
     return { echoCancellation: Boolean(echoCancellation), noiseSuppression: Boolean(noiseSuppression), autoGainControl: Boolean(autoGainControl) };
   }
 
+  // finish releases it once onAudio has had all that was heard until now, some
+  // of which is still on its way from the audio thread. It never rejects.
+  async finish() {
+    if (this.#stream.active) {
+      await new Promise<void>(resolve => {
+        const late = setTimeout(resolve, LAST_AUDIO_MS);
+        this.#emptied = () => {
+          clearTimeout(late);
+          resolve();
+        };
+        this.#capture?.postMessage("empty");
+      });
+    }
+    this.release();
+  }
+
   release() {
+    this.#emptied();
     for (const track of this.#stream.getTracks()) track.stop();
     if (this.#context.state !== "closed") void this.#context.close();
   }

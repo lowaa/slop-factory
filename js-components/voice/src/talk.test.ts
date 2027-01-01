@@ -14,6 +14,8 @@ class Bench {
   readonly transport = new TestTransport();
   readonly session: VoiceSession;
   readonly released = vi.fn();
+  // The audio thread has handed over all that it had.
+  emptied!: () => void;
   microphone!: MicrophoneOptions;
   allow!: () => void;
   deny!: (err: unknown) => void;
@@ -24,7 +26,10 @@ class Bench {
     openMicrophone: options => {
       this.microphone = options;
       return new Promise((resolve, reject) => {
-        this.allow = () => resolve({ release: this.released });
+        this.allow = () => resolve({
+          release: this.released,
+          finish: () => new Promise(emptied => { this.emptied = emptied; }),
+        });
         this.deny = reject;
       });
     },
@@ -70,10 +75,27 @@ describe("holding", () => {
     b.microphone.onAudio(sound());
     expect(b.events).toEqual(["opening", "listening"]);
     expect(b.talk.finish()).toBe(1);
-    expect(b.released).toHaveBeenCalledOnce();
     expect(b.events).toEqual(["opening", "listening", "off"]);
+    b.emptied();
+    await settle();
     b.microphone.onAudio(sound());
     expect(b.sent).toEqual(["input_audio", "end_of_input"]);
+  });
+
+  it("keeps what was heard before it was let go, and hadn't arrived", async () => {
+    await b.open();
+    await b.listening();
+    expect(b.talk.finish()).toBe(1);
+    b.microphone.onAudio(sound(160, 8));
+    b.microphone.onAudio(sound(80, 9));
+    expect(b.sent).toEqual(["input_audio"]);
+    b.emptied();
+    await settle();
+    expect(b.sent).toEqual(["input_audio", "input_audio", "input_audio", "end_of_input"]);
+    const [, ...rest] = b.transport.streams[0].sent.flatMap(m => m.kind === "input_audio" ? [[m.pcm.length / 2, m.pcm[0]]] : []);
+    expect(rest).toEqual([[160, 8], [80, 9]]);
+    expect(b.levels.length, "nothing shows it any more").toBeLessThanOrEqual(1);
+    expect(b.events).toEqual(["opening", "listening", "off"]);
   });
 
   it("isn't listening while the stream is still opening", async () => {

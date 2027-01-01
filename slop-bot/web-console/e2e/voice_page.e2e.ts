@@ -88,9 +88,12 @@ async function frozen({ page, tab, voice }: Desk) {
   await voice.start(["While it was frozen."]);
   await tab.talk.waitFor();
   await tab.hold();
-  await page.evaluate(() => {
+  // It is let go meanwhile, which the page is told before it is given the sound.
+  await tab.talk.evaluate(button => {
     const end = performance.now() + 3000;
     while (performance.now() < end) { /* nothing else runs */ }
+    const { x, y } = button.getBoundingClientRect();
+    button.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: x + 5, clientY: y + 5 }));
   });
   await tab.sentSeconds(3);
   await page.mouse.up();

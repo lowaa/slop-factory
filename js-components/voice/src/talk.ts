@@ -15,11 +15,14 @@ export type TalkOptions = {
   // The microphone couldn't be opened, or was taken away. What was being said
   // is discarded.
   onProblem: (problem: MicrophoneProblem) => void;
-  openMicrophone?: (options: MicrophoneOptions) => Promise<Pick<Microphone, "release">>;
+  openMicrophone?: (options: MicrophoneOptions) => Promise<OpenMicrophone>;
 };
 
-// skip is how many samples are still to be dropped.
-type Hold = { session?: VoiceSession; mic?: Pick<Microphone, "release">; paused: boolean; skip: number };
+export type OpenMicrophone = Pick<Microphone, "finish" | "release">;
+
+// skip is how many samples are still to be dropped, and rest what comes after
+// the button was let go.
+type Hold = { session?: VoiceSession; mic?: OpenMicrophone; paused: boolean; skip: number; rest?: Int16Array[] };
 
 // A microphone gives what it heard a little late, so that what comes first
 // after a pause may be the end of what was played during it.
@@ -61,8 +64,14 @@ export class Talk {
   // finish ends the utterance and returns its number, or undefined when
   // nothing was recorded, or if the server decides where utterances end.
   finish(): number | undefined {
-    const hold = this.#letGo();
-    return hold?.session?.endInput();
+    const hold = this.#hold;
+    if (!hold?.mic || this.#state !== "listening") return this.#letGo()?.session?.endInput();
+    // The end of what was said may still be on its way here.
+    const rest: Int16Array[] = [];
+    hold.rest = rest;
+    const last = hold.mic.finish().then(() => rest);
+    this.#leave();
+    return hold.session?.endInput(last);
   }
 
   // discard drops what was being said.
@@ -105,6 +114,7 @@ export class Talk {
   }
 
   #heard(hold: Hold, samples: Int16Array) {
+    hold.rest?.push(samples);
     if (this.#hold !== hold || hold.paused || !hold.session || !samples.length) return;
     if (hold.skip > 0) {
       hold.skip -= samples.length;
@@ -125,9 +135,14 @@ export class Talk {
     const hold = this.#hold;
     this.#hold = undefined;
     hold?.mic?.release();
+    this.#leave();
+    return hold;
+  }
+
+  #leave() {
+    this.#hold = undefined;
     this.#meter.reset();
     this.#become("off");
-    return hold;
   }
 
   #become(state: TalkState) {

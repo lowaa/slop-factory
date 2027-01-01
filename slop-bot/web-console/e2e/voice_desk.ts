@@ -78,7 +78,7 @@ export class VoiceTab {
     await this.page.waitForFunction(() => Number(document.querySelector("[role=meter]")?.getAttribute("aria-valuenow")) > 0);
     await this.sentSeconds(0.5);
     await this.page.mouse.up();
-    assert.equal(await this.microphones(), 0);
+    await eventually(() => this.microphones(), 0); // once it has given the end of it
   }
 }
 

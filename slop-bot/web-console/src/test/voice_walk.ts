@@ -67,6 +67,8 @@ class Ears {
   readonly saying: Saying[] = [];
   // What is still to be heard, in order.
   readonly aloud = new Map<string, { text: string; asks: boolean }>();
+  // The last of it that began to be heard.
+  sounding?: string;
   private read = 0;
   private samples = 0;
   // What a hold of the button is, from its beginning.
@@ -240,6 +242,11 @@ export class VoiceWalk {
     }
   }
 
+  // interruptions is how often the user, or an echo, talked over something.
+  get interruptions() {
+    return this.bench.transport.streams.flatMap(({ sent }) => sent.filter(m => m.kind === "stop_playback" && m.over)).length;
+  }
+
   // What must always hold.
 
   // checkSent only notes what is wrong, as the desk takes what its daemon
@@ -388,7 +395,10 @@ export class VoiceWalk {
     // The question falls silent at the first of what is said over it in one go.
     saying.over ||= !!this.open && !!ears.saying.at(-1)?.over;
     ears.hearing = saying;
+    const speaker = this.bench.speakers.at(-1)!;
+    speaker.heard = ears.sounding !== undefined && ears.aloud.has(ears.sounding) ? ears.sounding : undefined;
     await ears.stream.receive({ kind: "speech_started", utterance: saying.utterance });
+    speaker.heard = undefined;
   }
 
   private async ends(ears: Ears) {
@@ -542,7 +552,10 @@ export class VoiceWalk {
       };
       all.push([4, "it is heard to its end", over("finished")], [0.2, "it can't be said", over("failed")]);
       all.push([1, "it is prepared", () => ears.stream.receive({ kind: "speech_prepared", playbackId, speechClass: this.one(["milestone", "none", "warning"] as const), fallback: "" })]);
-      all.push([1, "it begins to be heard", () => bench.speakers.at(-1)!.onAudible(playbackId, 0)]);
+      all.push([ears.sounding === playbackId ? 0.5 : 6, "it begins to be heard", () => {
+        ears.sounding = playbackId;
+        bench.speakers.at(-1)!.onAudible(playbackId, 0);
+      }]);
     }
     const { hands } = bench.state;
     if (hands?.hearing && ears.hearing) all.push([8, "stops talking", () => this.ends(ears)]);

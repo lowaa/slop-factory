@@ -454,6 +454,9 @@ never used for it. The log has numbers alone:
   `echoes` is how many such words the reply can have read out by then, `near` how many
   of them just now, `timed` that this was known and not guessed, `before` how
   many orders like it were refused since it began, and `lacks` what it took to count
+- `a short sound over a reply was left alone speech=128ms level_db=-18 why="not speech" likely=0.43`:
+  `likely` is the most like speech that the detector found any 32 ms of it, from 0 to 1.
+  It takes the profile's `threshold`, 0.5 unless set
 
 `why` says what to look into when "stop" did nothing:
 

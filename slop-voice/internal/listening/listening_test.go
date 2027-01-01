@@ -32,7 +32,7 @@ const (
 )
 
 // engine is every provider at once. Its audio is one repeated byte: 0 is
-// silence, q barely speech, and anything else speech.
+// silence, p and q barely speech, and anything else speech.
 type engine struct {
 	name       string
 	finished   func(*content.Buffer) (bool, error)
@@ -103,6 +103,9 @@ func (s *stream) Push(ctx context.Context, pcm []byte) (frames []float64, _ erro
 		}
 		if s.seen[frame] == 'q' {
 			likely = 0.4 // between the threshold and what ends speech
+		}
+		if s.seen[frame] == 'p' {
+			likely = 0.2
 		}
 		frames = append(frames, likely)
 		s.seen = s.seen[frame*2:]
@@ -631,7 +634,10 @@ func TestAnOrderTooShortForTheBar(t *testing.T) {
 		d.say("___")
 		assert.Contains(t, d.logs.String(), `why="too short"`)
 		d.say("qq___")
-		assert.Contains(t, d.logs.String(), `why="not speech"`)
+		assert.Contains(t, d.logs.String(), `why="not speech" likely=0.4`)
+		d.say("pqp___pp___")
+		assert.Equal(t, 2, strings.Count(d.logs.String(), `why="not speech" likely=0.4`), "the highest of it")
+		assert.Contains(t, d.logs.String(), `why="not speech" likely=0.2`, "and of it alone")
 		logged := d.logs.Len()
 		d.bar = &listening.Bar{Closed: true, Level: -40, MinSpeech: bar.MinSpeech, Order: bar.Order}
 		d.say("ss___")
